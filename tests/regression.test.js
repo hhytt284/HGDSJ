@@ -236,5 +236,63 @@ var nmText=nm.map(function(r){return r.join(' ');}).join('\n');
  .forEach(function(t){ok(nmText.indexOf(t)>=0,'normMap clause '+t);});
 var rrN=app.compute(app.DEFAULTS);ok(rrN.passN===56&&rrN.failN===0,'norm integration verdicts unchanged 56/0');
 
+// ---- 回转支承自动选型（01系列样本库） ----
+ok(app.SLEW_CATALOG.length>=12,'slew catalog >=12 models got '+app.SLEW_CATALOG.length);
+ok(app.SLEW_CATALOG[0].DL===800&&app.SLEW_CATALOG[app.SLEW_CATALOG.length-1].DL===3150,'catalog DL 800~3150');
+ok(app.SLEW_CATALOG.every(function(b){return b.C0a>0&&b.n>0&&b.bolt>0&&b.m>0&&b.z>0&&b.gearT>0&&b.weight>0;}),'catalog fields complete');
+// 小载荷选小号 / 大载荷选大号（纯选型函数）
+var selSmall=app.selectSlewBearing([{fa_kN:100,fr_kN:5,m_kNm:100}],1.45,20,'auto');
+ok(selSmall.selected&&selSmall.selected.bearing.model==='011.40.800','small load selects 011.40.800');
+var selBig=app.selectSlewBearing([{fa_kN:800,fr_kN:30,m_kNm:6000}],1.45,400,'auto');
+ok(selBig.selected&&selBig.selected.bearing.DL>=2500,'big load selects large DL got '+(selBig.selected&&selBig.selected.bearing.model));
+ok(selBig.alternative&&selBig.alternative.bearing.DL>selBig.selected.bearing.DL,'alternative is next size up');
+// 超限不硬选
+var selOver=app.selectSlewBearing([{fa_kN:3000,fr_kN:200,m_kNm:30000}],1.45,2000,'auto');
+ok(selOver.selected===null&&selOver.overLimit===true,'over-limit no forced selection');
+ok(/样本库无满足型号，需厂家定制\/三排滚柱/.test(selOver.message),'over-limit message');
+// 手动覆盖：指定小号只校核不重选（不满足如实判定）
+var selMan=app.selectSlewBearing([{fa_kN:268,fr_kN:17,m_kNm:2779}],1.45,260,'manual','011.45.1600');
+ok(selMan.selected&&selMan.selected.bearing.model==='011.45.1600'&&selMan.selected.pass===false,'manual override checks only');
+var selManBad=app.selectSlewBearing([{fa_kN:100,fr_kN:5,m_kNm:100}],1.45,20,'manual','999.99.9999');
+ok(selManBad.selected===null&&selManBad.manualInvalid===true,'manual model not in catalog flagged');
+ok(errs({slewBearingMode:'manual',slewBearingModel:'999.99.9999'}).some(function(e){return e.key==='slewBearingModel';}),'validate manual model in catalog');
+ok(errs({slewBearingMode:'manual',slewBearingModel:'011.60.2240'}).length===0,'validate manual valid model clean');
+// 默认 3T22M 选型结果与裕量（与原 48×M30 口径对照）
+var rSel=app.compute(app.DEFAULTS);
+ok(rSel.slewBearing.selected&&rSel.slewBearing.selected.bearing.model==='011.60.2000','default selects 011.60.2000');
+approx(rSel.slewBearing.selected.marginBearing,29.2,1.5,'default bearing margin ~29%');
+approx(rSel.slewBearing.selected.marginGear,29.7,1.5,'default gear margin ~30%');
+ok(rSel.slewBearing.alternative.bearing.model==='011.60.2240','default alternative 011.60.2240');
+ok(rSel.eff.boltN===48&&rSel.eff.boltD===30&&Math.abs(rSel.eff.boltCircle-1.891)<1e-9,'default bolts sync 48xM30 D2=1.891');
+ok(rSel.eff.raceDia===2000&&rSel.eff.ringTeeth===139,'default race/teeth sync');
+approx(rSel.maxOverturn.boltLoad_kN,116.9,0.5,'default bolt load unchanged');
+ok(rSel.passN===56&&rSel.failN===0,'selection keeps 56/0');
+approx(rSel.ctrl.maxUtil,0.838,0.002,'selection util 0.838 no drift');
+approx(rSel.rope.safety,4.32,0.01,'selection rope SF no drift');
+approx(rSel.luffCtrl.Tmax_kN,1222,3,'selection Tmax no drift');
+approx(rSel.maxOverturn.overturn_kNm,2779,3,'selection overturn no drift');
+ok(rSel.model.slew.bearing&&rSel.model.slew.bearing.model==='011.60.2000'&&rSel.model.slew.bearing.DL_mm===2000,'model export bearing dims');
+ok(rSel.caseResults.every(function(c){return c.fa_kN>0&&c.fr_kN>0&&c.m_kNm>0;}),'per-case Fa/Fr/M present');
+// 手动指定大一号：同步螺栓/齿数随之变，关同步则用填入值
+var rMan=app.compute(Object.assign({},app.DEFAULTS,{slewBearingMode:'manual',slewBearingModel:'011.60.2500'}));
+ok(rMan.slewBearing.selected.bearing.model==='011.60.2500'&&rMan.eff.boltN===56&&rMan.eff.ringTeeth===151,'manual 2500 syncs bolts/teeth');
+var rNoSync=app.compute(Object.assign({},app.DEFAULTS,{slewSync:false,boltN:40,ringTeeth:90}));
+ok(rNoSync.eff.boltN===40&&rNoSync.eff.ringTeeth===90,'sync off uses entered params');
+// 超限整机：明确提示且判定不安全
+var rOver=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'10,200\n30,80',rMax:30,craneMass:150,selfMoment:8000,otherMoment:2000,inertia:2e7}));
+ok(rOver.slewBearing.selected===null&&rOver.slewBearing.overLimit,'compute over-limit flagged');
+ok(rOver.failN>0,'compute over-limit fails honestly');
+ok(rOver.model.slew.bearing.model===null,'model export over-limit null bearing');
+// 旧版参数 JSON 无选型字段：默认自动选型
+var oldSel=Object.assign({},app.DEFAULTS);delete oldSel.slewBearingMode;delete oldSel.slewBearingModel;delete oldSel.slewSync;
+ok(app.validateParams(oldSel).length===0,'old JSON no slew fields validate clean');
+ok(app.compute(oldSel).slewBearing.selected.bearing.model==='011.60.2000','old JSON auto-selects default');
+// 第4章选型小节与承载曲线图
+var ch4=rSel.bookChapters[3];
+var ch4Text=JSON.stringify(ch4);
+ok(ch4Text.indexOf('载荷谱')>=0&&ch4Text.indexOf('011.60.2000')>=0,'book ch4 load spectrum + selected model');
+ok(ch4.blocks.some(function(b){return b.type==='fig'&&b.fig==='slewCurve';}),'book ch4 capacity curve fig');
+ok(rSel.appendix.normMap.some(function(x){return x[0].indexOf('支承自动选型')>=0;}),'normMap slew selection row');
+
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

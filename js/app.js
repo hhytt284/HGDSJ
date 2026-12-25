@@ -19,7 +19,7 @@ var DEFAULTS = {
   // 常用参数
   hook:0.35, falls:1, ropeDia:32, ropeBreak:882,
   cylCount:2, designPressure:25, bore:220, rod:160,
-  raceDia:2000, raceFaAllow:6000, raceMAllow:6500,
+  raceDia:2000, slewBearingMode:'auto', slewBearingModel:'011.60.2000', slewSync:true,
   material:'AH36', fy:355, boomWeight:115, craneMass:19,
   ixMain:4.90, zMain:456, selfMain:380, rootMain:0,
   ix1:2.61, z1:399, add1:2, self1:430, root1:4.5,
@@ -80,7 +80,81 @@ var DEFAULTS = {
   stowCgDist:12, stowSupportDist:18, stowPinD:80, stowPinSpan:300, stowPlateT:25
 };
 var TYPE_NAMES = {telescopic:'直臂伸缩吊', knuckle:'折臂吊', straight:'直臂吊', knuckleTelescopic:'折臂伸缩吊'};
-var TORQUE = {24:[850,748],27:[1250,1100],30:[1700,1496],33:[2200,1936],36:[2800,2464]};
+var TORQUE = {20:[450,396],24:[850,748],27:[1250,1100],30:[1700,1496],33:[2200,1936],36:[2800,2464],42:[4200,3696]};
+
+// ---------- 回转支承样本库（单排四点接触球式 01 系列外齿 011） ----------
+// 尺寸/齿轮/重量为公开厂家样本表标准尺寸（徐州罗特艾德 01 系列样本表，机械设计手册
+// 转盘轴承基本参数表同源）；C0a 为厂家样本额定静载荷。样本数据为公开标准尺寸，
+// 订货以厂家样本/承载曲线确认为准。齿轮圆周力为样本最大圆周力（正火 Z / 调质 T），
+// 额定圆周力为其 1/2；选型按峰值阻力矩对调质最大圆周力校核，额定值一并显示。
+// 承载判定近似：静载承载曲线以 C0a 为轴向截距、M0=C0a·DL/4 为力矩截距作线性包络
+// （Fa′+4M′/DL≤C0a），非厂家精确曲线，订货须厂家按承载曲线复核。
+var SLEW_CATALOG=[
+ {model:'011.40.800', ball:40,DL:800, D:922, d:678, H:100,D1:878, D2:722, n:30,hole:22,bolt:20,m:8, z:118,gearZ:80, gearT:111,C0a:3130, weight:220},
+ {model:'011.40.900', ball:40,DL:900, D:1022,d:778, H:100,D1:978, D2:822, n:30,hole:22,bolt:20,m:8, z:130,gearZ:80, gearT:111,C0a:3550, weight:240},
+ {model:'011.40.1000',ball:40,DL:1000,D:1122,d:878, H:100,D1:1078,D2:922, n:36,hole:22,bolt:20,m:10,z:116,gearZ:100,gearT:140,C0a:3940, weight:270},
+ {model:'011.40.1120',ball:40,DL:1120,D:1242,d:998, H:100,D1:1198,D2:1042,n:36,hole:22,bolt:20,m:10,z:127,gearZ:100,gearT:140,C0a:4430, weight:300},
+ {model:'011.45.1250',ball:45,DL:1250,D:1390,d:1110,H:110,D1:1337,D2:1163,n:40,hole:26,bolt:24,m:12,z:118,gearZ:135,gearT:188,C0a:5540, weight:420},
+ {model:'011.45.1400',ball:45,DL:1400,D:1540,d:1260,H:110,D1:1487,D2:1313,n:40,hole:26,bolt:24,m:12,z:131,gearZ:135,gearT:188,C0a:6170, weight:480},
+ {model:'011.45.1600',ball:45,DL:1600,D:1740,d:1460,H:110,D1:1687,D2:1513,n:45,hole:26,bolt:24,m:14,z:127,gearZ:158,gearT:219,C0a:7020, weight:550},
+ {model:'011.45.1800',ball:45,DL:1800,D:1940,d:1660,H:110,D1:1887,D2:1713,n:45,hole:26,bolt:24,m:14,z:141,gearZ:158,gearT:219,C0a:7930, weight:610},
+ {model:'011.60.2000',ball:60,DL:2000,D:2178,d:1825,H:144,D1:2110,D2:1891,n:48,hole:33,bolt:30,m:16,z:139,gearZ:241,gearT:333,C0a:12100,weight:1100},
+ {model:'011.60.2240',ball:60,DL:2240,D:2418,d:2065,H:144,D1:2350,D2:2131,n:48,hole:33,bolt:30,m:16,z:153,gearZ:241,gearT:333,C0a:13500,weight:1250},
+ {model:'011.60.2500',ball:60,DL:2500,D:2678,d:2325,H:144,D1:2610,D2:2391,n:56,hole:33,bolt:30,m:18,z:151,gearZ:271,gearT:375,C0a:15000,weight:1400},
+ {model:'011.60.2800',ball:60,DL:2800,D:2978,d:2625,H:144,D1:2910,D2:2691,n:56,hole:33,bolt:30,m:18,z:168,gearZ:271,gearT:375,C0a:16800,weight:1600},
+ {model:'011.75.3150',ball:75,DL:3150,D:3376,d:2922,H:174,D1:3286,D2:3014,n:56,hole:45,bolt:42,m:20,z:171,gearZ:377,gearT:522,C0a:23800,weight:2800}
+];
+var BOLT_STRESS_AREA={20:245,24:353,27:459,30:561,33:694,36:817,42:1121}; // 螺纹应力面积 mm²（粗牙）
+function slewBearingByModel(model){
+  for(var i=0;i<SLEW_CATALOG.length;i++)if(SLEW_CATALOG[i].model===model)return SLEW_CATALOG[i];
+  return null;
+}
+// 当量载荷（CB/T 3669 船用起重机回转支承选型口径）：
+// 法Ⅰ(α=60°)：Fa′=(Fa+5.046Fr)·fs，M′=M·fs；法Ⅱ(α=45°)：Fa′=(1.225Fa+2.676Fr)·fs，M′=1.225M·fs。
+// 任一法落入承载包络即满足，取利用率小者。包络：Fa′+4M′/(DL/1000)≤C0a（线性近似，见样本库注）。
+function slewBearingCheck(b,fa,fr,m,fs){
+  var dl=b.DL/1000;
+  var faI=(fa+5.046*fr)*fs, mI=m*fs;
+  var faII=(1.225*fa+2.676*fr)*fs, mII=1.225*m*fs;
+  var utilI=(faI+4*mI/dl)/b.C0a, utilII=(faII+4*mII/dl)/b.C0a;
+  return {faI:faI,mI:mI,faII:faII,mII:mII,utilI:utilI,utilII:utilII,
+    util:Math.min(utilI,utilII),method:utilI<=utilII?'I':'II'};
+}
+// 选型：cases=[{fa_kN,fr_kN,m_kNm}] 逐工况；resist_kNm 回转峰值阻力矩（齿轮力校核）。
+// auto 取满足滚道承载+齿轮圆周力（调质最大）的最小型号；manual 只校核指定型号不重选。
+function selectSlewBearing(cases,fs,resist_kNm,mode,manualModel){
+  var cands=SLEW_CATALOG.map(function(b){
+    var worst=null,worstIdx=0;
+    cases.forEach(function(c,i){
+      var chk=slewBearingCheck(b,c.fa_kN,c.fr_kN,c.m_kNm,fs);
+      if(!worst||chk.util>worst.util){worst=chk;worstIdx=i;}
+    });
+    var pitchDia=b.m*b.z; // 齿圈节圆直径 mm
+    var gearForce=resist_kNm/(pitchDia/2000);
+    var gearUtil=gearForce/b.gearT;
+    return {bearing:b,check:worst,caseIdx:worstIdx,bearingUtil:worst.util,
+      pitchDia_mm:pitchDia,gearForce_kN:gearForce,gearUtil:gearUtil,
+      pass:worst.util<=1&&gearUtil<=1,
+      marginBearing:(1-worst.util)*100,marginGear:(1-gearUtil)*100};
+  });
+  var selected=null,overLimit=false,manualInvalid=false;
+  if(mode==='manual'){
+    selected=cands.filter(function(c){return c.bearing.model===manualModel;})[0]||null;
+    if(!selected)manualInvalid=true;
+  }else{
+    selected=cands.filter(function(c){return c.pass;})[0]||null;
+    if(!selected)overLimit=true;
+  }
+  var alternative=null;
+  if(selected){
+    var idx=SLEW_CATALOG.indexOf(selected.bearing);
+    if(idx>=0&&idx<SLEW_CATALOG.length-1)alternative=cands[idx+1];
+  }
+  return {mode:mode||'auto',candidates:cands,selected:selected,alternative:alternative,
+    overLimit:overLimit,manualInvalid:manualInvalid,
+    message:overLimit?'样本库无满足型号，需厂家定制/三排滚柱':(manualInvalid?'手动型号不在样本库':'')};
+}
+
 
 // ---------- 字段配置（key, 标签, 类型） ----------
 var F_PROJECT = [
@@ -108,8 +182,10 @@ var F_COMMON = [
   ['ropeDia','钢丝绳直径 (mm)','number'],['ropeBreak','钢丝绳破断拉力 (kN)','number'],
   ['cylCount','变幅油缸数量','number'],['designPressure','液压设计压力 (MPa)','number'],
   ['bore','变幅缸缸径 (mm)','number'],['rod','变幅缸杆径 (mm)','number'],
-  ['raceDia','回转支承滚道直径 (mm)','number'],['raceFaAllow','支承许用轴向力 Fa (kN，厂家曲线)','number'],
-  ['raceMAllow','支承许用倾覆力矩 M (kN·m，厂家曲线)','number'],
+  ['slewBearingMode','回转支承选型方式','select:auto=按载荷自动选型,manual=手动指定型号'],
+  ['slewBearingModel','手动指定支承型号（01系列外齿）','select:'+SLEW_CATALOG.map(function(b){return b.model+'='+b.model+' DL'+b.DL}).join(',')],
+  ['slewSync','所选支承同步螺栓/齿轮参数（第6/11章引用）','checkbox'],
+  ['raceDia','回转支承滚道直径 (mm，未同步/无满足型号时)','number'],
   ['material','材料牌号','select:Q355=Q355,AH36=AH36,Q460=Q460,Q690=Q690'],['fy','材料屈服强度 (MPa)','number'],
   ['boomWeight','臂架总重 (kN)','number'],['craneMass','整机质量 (t)','number'],
   ['pedestalDia','基柱筒体外径 (mm)','number'],['pedestalWall','基柱筒体壁厚 (mm)','number']
@@ -317,6 +393,11 @@ function validateParams(p){
       '伸缩臂总节数（含主臂）须在 2~8 之间（当前 '+v('boomSections')+'，默认4=主臂+3节伸缩）');
   }
   chk(v('alphaDown')>=v('alphaUp'),'alphaDown','BV αCZ 水下不应小于水上（水下动载更大）');
+  if(p.slewBearingMode!=null&&p.slewBearingMode!=='auto'&&p.slewBearingMode!=='manual')
+    errors.push({key:'slewBearingMode',msg:'回转支承选型方式须为自动选型或手动指定型号'});
+  if(p.slewBearingMode==='manual'&&!slewBearingByModel(p.slewBearingModel))
+    errors.push({key:'slewBearingModel',msg:'手动指定支承型号「'+(p.slewBearingModel||'（空）')
+      +'」不在样本库（011.40.800~011.75.3150 共 '+SLEW_CATALOG.length+' 个型号），请从下拉中选或改自动选型'});
   var chart=parseChartStrict(p.loadChart);
   chart.errors.forEach(function(m){errors.push({key:'loadChart',msg:m});});
   if(chart.rows.length){
@@ -372,6 +453,42 @@ function compute(pIn){
   var maxOverturn=caseResults.slice().sort(function(a,b){return b.overturn_kNm-a.overturn_kNm})[0];
   var maxSwl=chart.slice().sort(function(a,b){return b.swl_t-a.swl_t})[0];
 
+  // ---------- 回转支承选型（按载荷参数自动选 / 手动指定） ----------
+  // 逐工况 Fa=垂向力 V；Fr=工作风力与偏摆侧向力的合力（模板口径）；M=倾覆力矩。
+  var windWorkF0=num(p.windC)*0.613*Math.pow(num(p.windSpeed),2)*num(p.windAreaWork)/1000;
+  caseResults.forEach(function(c){
+    var side=phi*(c.swl_t+hook)*9.81*Math.tan(num(p.offleadAngle)*Math.PI/180);
+    c.fa_kN=c.vertical_kN; c.fr_kN=Math.hypot(windWorkF0,side); c.m_kNm=c.overturn_kNm;
+    c.side_kN=side;
+  });
+  // 齿轮力校核用峰值阻力矩（先按填入滚道径估摩擦，选定后第6章按所选节圆复算）
+  var slewPre=C.slewFull({slewSpeed_rpm:num(p.slewSpeed),windForce_kN:windWorkF0,
+    windRadius_m:num(p.windRadius),vertical_kN:maxOverturn.vertical_kN,heel_deg:num(p.heel),
+    cgRadius_m:num(p.cgRadius),inertia_kgm2:num(p.inertia),accelTime_s:num(p.accelTime),
+    frictionModel:p.frictionModel,muSimple:num(p.muSimple),muRoll:num(p.muRoll),
+    overturn_kNm:maxOverturn.overturn_kNm,raceDia_mm:num(p.raceDia),
+    reducerRatio:num(p.reducerRatio),ringTeeth:num(p.ringTeeth),pinionTeeth:num(p.pinionTeeth),
+    driveCount:num(p.driveCount,1),motorDp_MPa:num(p.slewMotorDp),brakeRated_Nm:num(p.brakeRated)});
+  var slewSel=selectSlewBearing(caseResults,num(p.slewFs,1.45),slewPre.Mresist_kNm,
+    p.slewBearingMode||'auto',p.slewBearingModel);
+  var selB=slewSel.selected?slewSel.selected.bearing:null;
+  // 同步开关开且有选定型号：第4/6/11章引用所选支承（孔数/内圈节圆D2/螺栓/齿数/齿轮许用）；
+  // 关或无满足型号：用高级参数填入值（可覆盖）。螺栓载荷按内圈节圆 D2（偏保守）。
+  var syncOn=!!p.slewSync&&!!selB;
+  var eff={
+    raceDia:syncOn?selB.DL:num(p.raceDia),
+    boltN:syncOn?selB.n:num(p.boltN),
+    boltD:syncOn?selB.bolt:num(p.boltD),
+    boltCircle:syncOn?selB.D2/1000:num(p.boltCircle),
+    ringTeeth:syncOn?selB.z:num(p.ringTeeth),
+    gearPitchDia:syncOn?selB.m*selB.z:null,
+    gearForceAllow:syncOn?selB.gearT:num(p.gearForceAllow),
+    boltStressArea:syncOn?(BOLT_STRESS_AREA[selB.bolt]||num(p.boltStressArea)):num(p.boltStressArea)
+  };
+  caseResults.forEach(function(c){
+    c.boltLoad_kN=4*c.overturn_kNm/(eff.boltN*eff.boltCircle)-c.vertical_kN/eff.boltN;
+  });
+
   // 起升绳 / 卷筒（最大 SWL 工况）
   var rope=C.rope({phi:phi,swl_t:maxSwl.swl_t,hook_t:hook,falls:num(p.falls,1),
     eta:num(p.eta,0.98),guides:num(p.guides,1),breaking_kN:num(p.ropeBreak),
@@ -394,10 +511,11 @@ function compute(pIn){
     count:num(p.cylCount,1),length_mm:num(p.cylLen)});
 
   // 回转（倾覆最大工况）
-  var seq=C.slewEquivalent({vertical_kN:maxOverturn.vertical_kN,overturn_kNm:maxOverturn.overturn_kNm,fs:num(p.slewFs,1.45)});
-  var boltArea=Math.PI*Math.pow(num(p.boltD)*0.85,2)/4; // 螺纹应力截面近似
+  var seq=C.slewEquivalent({vertical_kN:maxOverturn.vertical_kN,radial_kN:maxOverturn.fr_kN,
+    overturn_kNm:maxOverturn.overturn_kNm,fs:num(p.slewFs,1.45)});
+  var boltArea=Math.PI*Math.pow(eff.boltD*0.85,2)/4; // 螺纹应力截面近似
   var boltSigma=maxOverturn.boltLoad_kN*1000/boltArea;
-  var tq=TORQUE[num(p.boltD)]||['—','—'];
+  var tq=TORQUE[eff.boltD]||[Math.round(1700*Math.pow(eff.boltD/30,3)),Math.round(1496*Math.pow(eff.boltD/30,3))];
 
   // 机型专项
   var tele=null, kn=null;
@@ -460,11 +578,11 @@ function compute(pIn){
     windRadius_m:num(p.windRadius),vertical_kN:maxOverturn.vertical_kN,heel_deg:num(p.heel),
     cgRadius_m:num(p.cgRadius),inertia_kgm2:num(p.inertia),accelTime_s:num(p.accelTime),
     frictionModel:p.frictionModel,muSimple:num(p.muSimple),muRoll:num(p.muRoll),
-    overturn_kNm:maxOverturn.overturn_kNm,raceDia_mm:num(p.raceDia),
-    reducerRatio:num(p.reducerRatio),ringTeeth:num(p.ringTeeth),pinionTeeth:num(p.pinionTeeth),
+    overturn_kNm:maxOverturn.overturn_kNm,raceDia_mm:eff.raceDia,gearPitchDia_mm:eff.gearPitchDia,
+    reducerRatio:num(p.reducerRatio),ringTeeth:eff.ringTeeth,pinionTeeth:num(p.pinionTeeth),
     driveCount:num(p.driveCount,1),motorDp_MPa:num(p.slewMotorDp),brakeRated_Nm:num(p.brakeRated)});
-  var preload=C.boltPreload({torque_Nm:typeof tq[0]==='number'?tq[0]:1700,K:num(p.torqueK),
-    d_mm:num(p.boltD),stressArea_mm2:num(p.boltStressArea),yield_MPa:num(p.boltYield),
+  var preload=C.boltPreload({torque_Nm:tq[0],K:num(p.torqueK),
+    d_mm:eff.boltD,stressArea_mm2:eff.boltStressArea,yield_MPa:num(p.boltYield),
     boltLoad_kN:maxOverturn.boltLoad_kN});
   var pp=C.powerPump({hoistPower_kW:hoistR.power_kW,cylPower_kW:cylF.power_kW,
     slewPower_kW:slewF.power_kW,kSimulPower:num(p.kSimulPower),
@@ -524,6 +642,11 @@ function compute(pIn){
   var XL_ALLOW='{P:fy}/({P:allowDiv}*{P:allowFactor})';
   function xlOverturn(i){return XL_PHI+'*({C:'+i+':swl}+'+XL_HOOK+')*9.81*{C:'+i+':radius}+{P:selfMoment}+{P:otherMoment}';}
   function xlVertical(i){return '({P:craneMass}+{C:'+i+':swl}+'+XL_HOOK+')*9.81';}
+  // 支承当量载荷活公式（法Ⅰ）：Fr=√(风力²+偏摆侧向力²)，Fa′=(Fa+5.046Fr)fs，M′=M·fs
+  function xlFr(i){return 'SQRT(({P:windC}*0.613*{P:windSpeed}^2*{P:windAreaWork}/1000)^2+('+XL_PHI
+    +'*({C:'+i+':swl}+'+XL_HOOK+')*9.81*TAN({P:offleadAngle}*PI()/180))^2)';}
+  function xlFaPrime(i){return '(('+xlVertical(i)+')+5.046*'+xlFr(i)+')*{P:slewFs}';}
+  function xlMPrime(i){return '('+xlOverturn(i)+')*{P:slewFs}';}
   function xlSectionSigma(caseIdx,sec){
     var k=secKeys(sec.index==null?SEC_NAMES.indexOf(sec.name):sec.index);
     var addRate=sec.index===1?0.065:(sec.index===2?0.075:0.07);
@@ -582,16 +705,37 @@ function compute(pIn){
     f(maxOverturn.overturn_kNm,0),'kN·m','—',null,
     {f:xlOverturn(overturnIdx),num:maxOverturn.overturn_kNm,fmt:'n0'}));
   ch1.push(row('回转机构','垂直载荷 V','(整机+SWL+钩重)g',f(maxOverturn.vertical_kN,0),'kN','—',null,{f:xlVertical(overturnIdx),num:maxOverturn.vertical_kN,fmt:'n0'}));
-  ch1.push(row('回转机构','回转支承当量载荷 Fa′/M′','fs='+f(num(p.slewFs),2)+' 放大',f(seq.FaPrime_kN,0)+' / '+f(seq.MPrime_kNm,0),'kN / kN·m','落厂家双曲线',null));
-  ch1.push(row('回转机构','支承轴向力校核','Fa′ ≤ 许用 '+f(num(p.raceFaAllow),0)+'（厂家曲线模板值）',f(seq.FaPrime_kN,0),'kN',
-    seq.FaPrime_kN<=num(p.raceFaAllow)?'满足':'不满足',seq.FaPrime_kN<=num(p.raceFaAllow),
-    {f:'('+xlVertical(overturnIdx)+')*{P:slewFs}',num:seq.FaPrime_kN,fmt:'n0',
-     vf:'IF({D}<={P:raceFaAllow},"满足","不满足")'}));
-  ch1.push(row('回转机构','支承倾覆力矩校核','M′ ≤ 许用 '+f(num(p.raceMAllow),0)+'（厂家曲线模板值）',f(seq.MPrime_kNm,0),'kN·m',
-    seq.MPrime_kNm<=num(p.raceMAllow)?'满足':'不满足',seq.MPrime_kNm<=num(p.raceMAllow),
-    {f:'('+xlOverturn(overturnIdx)+')*{P:slewFs}',num:seq.MPrime_kNm,fmt:'n0',
-     vf:'IF({D}<={P:raceMAllow},"满足","不满足")'}));
-  ch1.push(row('回转机构','单栓最大载荷','4M/(n·D)−V/n，'+num(p.boltN)+'×M'+num(p.boltD),f(maxOverturn.boltLoad_kN,0),'kN',
+  var selCand=slewSel.selected, altCand=slewSel.alternative;
+  var selName=selB?selB.model:'（无满足型号）';
+  ch1.push(row('回转机构','回转支承当量载荷 Fa′/M′',
+    '法Ⅰ Fa′=(Fa+5.046Fr)·fs、M′=M·fs，fs='+f(num(p.slewFs),2)+'，控制工况 '
+    +maxOverturn.swl_t+'t@'+maxOverturn.radius_m+'m（Fa='+f(maxOverturn.fa_kN,0)
+    +'kN，Fr='+f(maxOverturn.fr_kN,1)+'kN，M='+f(maxOverturn.m_kNm,0)+'kN·m）',
+    f(seq.FaPrime_kN,0)+' / '+f(seq.MPrime_kNm,0),'kN / kN·m',
+    '选型输入',null,{f:xlFaPrime(overturnIdx),num:seq.FaPrime_kN,fmt:'n0'}));
+  ch1.push(row('回转机构','支承滚道承载校核',
+    selB?('所选 '+selName+'（DL'+selB.DL+'，C0a='+selB.C0a+'kN）：Fa′+4M′/DL≤C0a 线性包络近似'
+      +'（法Ⅰ/Ⅱ取小，控制法'+(selCand?selCand.check.method:'Ⅰ')+'；非厂家精确曲线）')
+      :'样本库无满足型号，需厂家定制/三排滚柱',
+    selCand?f(selCand.bearingUtil,3):'—','利用率',
+    selCand?(selCand.bearingUtil<=1?'满足（裕量 '+f(selCand.marginBearing,1)+'%）':'不满足'):'不满足',
+    !!(selCand&&selCand.bearingUtil<=1),
+    {f:'MIN(('+xlFaPrime(overturnIdx)+'+4*'+xlMPrime(overturnIdx)+'/{P:bearingDLGen})/{P:bearingC0aGen},'
+      +'((1.225*('+xlVertical(overturnIdx)+')+2.676*'+xlFr(overturnIdx)+')*{P:slewFs}'
+      +'+4*1.225*'+xlMPrime(overturnIdx)+'/{P:bearingDLGen})/{P:bearingC0aGen})',
+     num:selCand?selCand.bearingUtil:9.999,fmt:'n3',vf:'IF({D}<=1,"满足","不满足")'}));
+  ch1.push(row('回转机构','支承选型满足性',
+    slewSel.overLimit?'样本库无满足型号，需厂家定制/三排滚柱（不硬选）'
+      :((p.slewBearingMode==='manual'?'手动指定 ':'自动选型 ')+selName
+        +'：滚道裕量 '+f(selCand.marginBearing,1)+'%、齿轮裕量 '+f(selCand.marginGear,1)+'%'
+        +(altCand?'；备选大一号 '+altCand.bearing.model+'（滚道裕量 '+f(altCand.marginBearing,1)
+          +'%、齿轮裕量 '+f(altCand.marginGear,1)+'%）':'')),
+    selCand?f(Math.min(selCand.marginBearing,selCand.marginGear),1):'—','% 最小裕量',
+    selCand&&selCand.pass?'满足':'不满足',!!(selCand&&selCand.pass),
+    {f:'{P:bearingMarginGen}',num:selCand?Math.min(selCand.marginBearing,selCand.marginGear):-999,
+     fmt:'n1',vf:'IF({D}>=0,"满足","不满足")'}));
+  ch1.push(row('回转机构','单栓最大载荷','4M/(n·D)−V/n，'+eff.boltN+'×M'+eff.boltD
+    +(syncOn?'（所选支承内圈节圆 D2='+selB.D2+'mm）':'（填入参数）'),f(maxOverturn.boltLoad_kN,0),'kN',
     '预紧力矩干/油 '+tq[0]+'/'+tq[1]+' N·m',null,
     {f:'4*('+xlOverturn(overturnIdx)+')/({P:boltN}*{P:boltCircle})-('+xlVertical(overturnIdx)+')/{P:boltN}',
      num:maxOverturn.boltLoad_kN,fmt:'n0'}));
@@ -721,12 +865,16 @@ function compute(pIn){
   ch1.push(row('回转机构','回转减速机扭矩','总阻力矩/'+num(p.driveCount)+' 台 ≤ 额定 '+num(p.reducerRated)+'kN·m',
     f(slewF.reducerTorque_kNm,0),'kN·m',slewF.reducerTorque_kNm<=num(p.reducerRated)?'满足':'不满足',
     slewF.reducerTorque_kNm<=num(p.reducerRated)));
-  ch1.push(row('回转机构','齿轮圆周力','总阻力矩/滚道半径 ≤ 许用 '+num(p.gearForceAllow)+'kN',
-    f(slewF.gearForce_kN,0),'kN',slewF.gearForce_kN<=num(p.gearForceAllow)?'满足':'不满足',
-    slewF.gearForce_kN<=num(p.gearForceAllow)));
+  ch1.push(row('回转机构','齿轮圆周力',
+    (syncOn?('所选 '+selName+' 齿轮 m'+selB.m+'×Z'+selB.z+'，节圆 Ø'+eff.gearPitchDia
+      +'：总阻力矩/节圆半径 ≤ 调质最大圆周力 '+eff.gearForceAllow+'kN（正火 '+selB.gearZ
+      +'kN，额定圆周力为最大之半 '+(eff.gearForceAllow/2)+'kN）')
+      :'总阻力矩/滚道半径 ≤ 许用 '+eff.gearForceAllow+'kN'),
+    f(slewF.gearForce_kN,0),'kN',slewF.gearForce_kN<=eff.gearForceAllow?'满足':'不满足',
+    slewF.gearForce_kN<=eff.gearForceAllow));
   ch1.push(row('回转机构','制动器安全系数','额定 '+num(p.brakeRated)+'N·m / 保持扭矩 '+f(slewF.brakeReq_Nm,0)+'N·m，要求 ≥1.5',
     f(slewF.brakeSF,2),'—',slewF.brakeSF>=1.5?'满足':'不满足',slewF.brakeSF>=1.5));
-  ch1.push(row('回转机构','回转马达扭矩/转速/排量/流量','总速比 '+f(slewF.totalRatio,0)+'（减速机×齿圈/小齿轮）',
+  ch1.push(row('回转机构','回转马达扭矩/转速/排量/流量','总速比 '+f(slewF.totalRatio,0)+'（减速机×齿圈 Z'+eff.ringTeeth+'/小齿轮 Z'+num(p.pinionTeeth)+'）',
     f(slewF.motorTorque_Nm,0)+' / '+f(slewF.motorRpm,0)+' / '+f(slewF.motorDisp_cm3,0)+' / '+f(slewF.flow_Lmin,0),
     'N·m/r/min/cm³/rev/L/min','选型需求',null));
   ch1.push(row('回转机构','螺栓预紧力','F=T/(K·d)，干扭矩 '+tq[0]+'N·m',f(preload.preload_kN,0),'kN',
@@ -857,13 +1005,14 @@ function compute(pIn){
       ['2 主要技术参数','Ch.2 Sec.2[1.1.3] 须明示 SWL/半径/倾斜/自重/速度/风速/DAF','3.2.1.2 性能明示','—','载荷表/速度/电制待确认','一致'],
       ['3 变幅力/臂架强度','Ch.2 Sec.2[4] 工况Ia/Ib/II；Sec.3[2.3.4/2.3.5] 衡准、[2.4] ω、[3.6] 臂架、[2.2.3] 防跳臂','3.2.14 工况1~4、3.2.16~3.2.21、附录1','第3篇第5/6章结构焊接','φ=1.33 包络，控制利用率见摘要','偏严于两规范港区值；BV ω 逐节放大未计入，送审对齐'],
       ['3 板局部屈曲','Ch.2 Sec.1[3.5]、Sec.3[2.5]+App.4','3.2.20/3.2.21','—','kc 公式临界应力','方法对照，送审按 App.4/CCS 复核'],
-      ['4 回转支承/倾覆','Ch.2 Sec.3[3.2] 支承选型+厂家证明、[3.1] 基柱','3.6 基座、3.10 支撑结构','—','Fa′/M′ fs 放大，厂家许用模板值','fs 为厂家口径非规范值，须厂家曲线确认'],
+      ['4 回转支承/倾覆','Ch.2 Sec.3[3.2] 支承选型+厂家证明、[3.1] 基柱','3.6 基座、3.10 支撑结构','—','Fa′/M′ fs 放大后按样本库选型','fs 为厂家口径非规范值，须厂家曲线确认'],
+      ['4 支承自动选型','Ch.2 Sec.3[3.2] 选型须厂家证明','3.6 基座（支承/螺栓）','—','01系列样本库13型号，当量法Ⅰ/Ⅱ+线性包络近似，齿轮力对调质最大圆周力','样本为公开标准尺寸，订货以厂家样本/承载曲线确认为准；CB/T 3669 当量口径'],
       ['5 起升/钢丝绳','Ch.2 Sec.5[2.1] MBF≥ηT（T 静张力），η 动索 SWL≤10t 为5.0、10~160t 公式；Sec.6 绞车；App.2 效率','3.2.25.1 n 公式限3~5（对静载 W），3.2.25.3 滑轮径比≥19，3.2.26 制动≥1.5','第1篇第10章第4节钢丝绳','SF 对动张力 Smax，要求≥4','规范对静张力（BV η≈4.91/CCS n=5），现等效静口径约5.75 实际满足；直径比参数18<19 须改，实际滑轮径比20 满足'],
       ['6 回转机构','Ch.2 Sec.2[2.2] 回转加速度（未知 γ0=0.6m/s²@Rmax）；Sec.8 控制安全','3.2.9 惯性1.5倍、4.3 控制保安','—','阻力矩汇总，制动 SF 要求1.5','制动要求借 CCS 起升/变幅口径'],
       ['7 变幅油缸/液压','Ch.2 Sec.7[3.1] 液压系统、[3.2] 液压缸','4.1 机械电气控制、1.3.6(7)(8) 液压图纸(2016)','第1篇第4章钢管、第3篇第9章压力管系焊接','工作压力≤设计压力，杆屈曲 SF 要求3.5','3.5 为工程口径非规范明文'],
       ['8/10 销轴/耳板','Ch.2 Sec.3[3.5] σAll=0.65Re、τAll=0.34Re；[3.4]+App.3 耳板','5.2 固定零部件、3.2.22 接头许用','第1篇第5章锻钢件','销剪/耳板挤压按模板许用','实际应力远低于 BV 许用判定不变；App.3 撕裂/Hertz 未算'],
       ['9 基柱/塔身','Ch.2 Sec.1[3.4] D/t、Sec.3[3.1] η0.63/替代0.60Re','3.6 基座、3.10 支撑结构','第3篇第6章海上设施焊接','筒体组合应力+壳屈曲','对最严 CCS 基座许用利用率低，判定不变'],
-      ['11 螺栓','Ch.2 Sec.3[3.3] 等级≥8.8、预紧70~90%屈服、扭矩 Cmin/max 公式','3.2.23 支承螺栓、3.2.22.2 螺栓许用','—','48×M30，预紧比/扭矩见第11章','⚠ 预紧比与扭矩低于 BV 下限，须确认后调整（见待确认）'],
+      ['11 螺栓','Ch.2 Sec.3[3.3] 等级≥8.8、预紧70~90%屈服、扭矩 Cmin/max 公式','3.2.23 支承螺栓、3.2.22.2 螺栓许用','—','所选支承螺栓（默认48×M30），预紧比/扭矩见第11章','⚠ 预紧比与扭矩低于 BV 下限，须确认后调整（见待确认）'],
       ['附录 试验','Ch.5 Sec.1[11.3] SWL≤20t 1.25SWL、20~50 SWL+5、≥50 1.1SWL','7.4.2 表7.4.1.1 同分界（196kN/490kN）','—','1.25SWL（≤20t）','两规范一致'],
       ['附录 载人专项','Ch.3 Sec.3[3.1.1] ≤50%货SWL、[4.1.1] 绳SF=2×Sec.5、吊篮10:1','3.1.4 参照3.2/3.3/3.5+第4章','—','50%上限、绳SF MAX(2η,8)','现口径偏严于 BV 2η'],
       ['附录 水下专项','Ch.3 Sec.2[2.2] αCZ 按海况分析','3.4 潜水器吊放绳SF','—','K=α上/α下 折减','工程口径，BV 无固定 K 公式，送审分析定'],
@@ -876,7 +1025,7 @@ function compute(pIn){
         '电制确认（电压/频率，如 AC440V 60Hz 或 380V 50Hz）— 电机与泵站选型',
         '安装船型与基座接口尺寸、甲板承重与船体加强',
         '各节臂/塔身/主臂截面尺寸按原图纸复核（Ix/Z/箱型尺寸为模板校准值，非图纸值）',
-        '回转支承厂家滚道与螺栓载荷曲线确认（许用 Fa/M 为模板值，现按当量载荷≤许用值判定）',
+        '回转支承订货确认：所选型号滚道/螺栓承载曲线与齿轮热处理（调质/正火）须厂家按样本复核（现为公开标准尺寸+线性包络近似选型）',
         '规范版本确认：BV NR526 证书版次（现按 R05 2026-01 对应）、CCS 是否双证（起重设备2007+2016变更/材料与焊接2025）、API Spec 2C 持证版与 Cv 取值（现填 Cv='+num(p.apiCv)+'）',
         '搁置工况按 CCS 3.2.11.1 放置组合（±1.0g/±0.5g/静横倾30°/风55）复算，或书面注明港区系固条件（现模板加速度偏小）',
         '回转支承螺栓预紧按 BV NR526 Ch.2 Sec.3[3.3.4] 70~90% 屈服与扭矩下限确认（现预紧比/扭矩偏低，须厂家确认后调整）',
@@ -1114,25 +1263,55 @@ function compute(pIn){
   }
   chapter('3','臂架强度计算','3臂架强度',ch3blocks);
   // ----- 4 回转支承与倾覆力矩 -----
+  var slewLoadRows=caseResults.map(function(c,i){
+    return irow('4.1.'+(i+1),'工况 '+c.swl_t+'t @ '+c.radius_m+'m 载荷 Fa/Fr/M',
+      'Fa=V；Fr=√(风力²+偏摆侧向力²)；M=倾覆力矩'+(c===maxOverturn?'（控制工况）':''),
+      f(c.fa_kN,0)+' / '+f(c.fr_kN,1)+' / '+f(c.m_kNm,0),'kN/kN/kN·m',c===maxOverturn);
+  });
   chapter('4','回转支承与倾覆力矩','4回转支承',[
-    H('4.1','倾覆力矩与垂向力'),
-    RB([
-      P('4.1.1','回转机构','最大倾覆力矩',{key:true}),
-      P('4.1.2','回转机构','垂直载荷 V')
-    ]),
-    H('4.2','支承选型（当量载荷）'),
+    H('4.1','载荷谱（逐工况 Fa/Fr/M）'),
+    RB(slewLoadRows.concat([
+      P('4.1.'+(caseResults.length+1),'回转机构','最大倾覆力矩',{key:true}),
+      P('4.1.'+(caseResults.length+2),'回转机构','垂直载荷 V')
+    ])),
+    H('4.2','支承选型（当量载荷法）'),
+    NOTE('选型口径：CB/T 3669 当量法Ⅰ（α=60°）Fa′=(Fa+5.046Fr)·fs、M′=M·fs 与法Ⅱ（α=45°）'
+      +'Fa′=(1.225Fa+2.676Fr)·fs、M′=1.225M·fs 任一满足即可（取利用率小者）；fs='
+      +f(num(p.slewFs),2)+'（船用起重机静载 1.0~1.45）。承载包络以额定静载荷 C0a 为轴向截距、'
+      +'C0a·DL/4 为力矩截距作线性近似（Fa′+4M′/DL≤C0a），非厂家精确承载曲线；'
+      +'样本数据为公开标准尺寸，订货以厂家样本/承载曲线确认为准。'
+      +(slewSel.overLimit?'⚠ 样本库无满足型号，需厂家定制/三排滚柱（不硬选）。':'')),
     RB([
       P('4.2.1','回转机构','回转支承当量载荷 Fa′/M′'),
-      P('4.2.2','回转机构','支承轴向力校核'),
-      P('4.2.3','回转机构','支承倾覆力矩校核')
+      P('4.2.2','回转机构','支承滚道承载校核',{key:true}),
+      P('4.2.3','回转机构','支承选型满足性',{key:true})
     ]),
-    H('4.3','支承参数'),
-    RB([
-      irow('4.3.1','滚道直径','支承滚道中心圆直径',f(num(p.raceDia),0),'mm'),
-      irow('4.3.2','许用轴向力 / 倾覆力矩','厂家载荷曲线模板值，选型须落双曲线',
-        f(num(p.raceFaAllow),0)+' / '+f(num(p.raceMAllow),0),'kN / kN·m'),
-      irow('4.3.3','联接螺栓','数量 × 规格',num(p.boltN)+' × M'+num(p.boltD),'—'),
-      irow('4.3.4','螺栓分布圆直径','D',f(num(p.boltCircle),3),'m')
+    FIG('slewCurve','图 4-1 回转支承静载承载包络与工作点（线性近似）',{}),
+    H('4.3','所选支承参数'),
+    RB(selB?[
+      irow('4.3.1','支承型号',(p.slewBearingMode==='manual'?'手动指定':'按载荷自动选型')
+        +'（单排四点接触球式外齿）',selB.model,'—',true),
+      irow('4.3.2','滚道中心径 DL / 外径 D / 内径 d / 高 H','DL / D / d / H',
+        selB.DL+' / '+selB.D+' / '+selB.d+' / '+selB.H,'mm'),
+      irow('4.3.3','安装孔节圆 D1/D2','外圈 D1 / 内圈 D2（螺栓载荷按 D2）',
+        selB.D1+' / '+selB.D2,'mm'),
+      irow('4.3.4','安装孔','n × Ø孔径（螺栓规格）',
+        selB.n+' × Ø'+selB.hole+'（M'+selB.bolt+'）','—'),
+      irow('4.3.5','齿轮参数','模数 m × 齿数 Z（节圆 ØmZ）',
+        'm'+selB.m+' × Z'+selB.z+'（Ø'+(selB.m*selB.z)+'）','mm'),
+      irow('4.3.6','齿轮圆周力许用','最大圆周力 正火/调质（额定为最大之半）',
+        selB.gearZ+' / '+selB.gearT,'kN'),
+      irow('4.3.7','额定静载荷 C0a / 参考重量','C0a / 重量',selB.C0a+' / '+selB.weight,'kN / kg'),
+      irow('4.3.8','备选大一号',altCand?'滚道裕量 '+f(altCand.marginBearing,1)
+        +'%、齿轮裕量 '+f(altCand.marginGear,1)+'%':'已是样本库最大型号',
+        altCand?altCand.bearing.model:'—','—'),
+      irow('4.3.9','参数同步',syncOn?'第6章齿轮/第11章螺栓引用所选支承（关同步开关可覆盖）'
+        :'同步关闭：第6/11章用填入参数','同步 '+(syncOn?'开':'关'),'—')
+    ]:[
+      irow('4.3.1','支承型号','样本库无满足型号，需厂家定制/三排滚柱','（未选定）','—',true),
+      irow('4.3.2','滚道直径（填入值）','支承滚道中心圆直径',f(num(p.raceDia),0),'mm'),
+      irow('4.3.3','联接螺栓（填入值）','数量 × 规格',num(p.boltN)+' × M'+num(p.boltD),'—'),
+      irow('4.3.4','螺栓分布圆直径（填入值）','D',f(num(p.boltCircle),3),'m')
     ]),
     H('4.4','螺栓载荷'),
     RB([P('4.4.1','回转机构','单栓最大载荷',{key:true})])
@@ -1282,7 +1461,7 @@ function compute(pIn){
     H('11.1','预紧力与预紧力矩'),
     RB([
       P('11.1.1','回转机构','螺栓预紧力'),
-      irow('11.1.2','预紧力矩（干 / 润滑）',num(p.boltN)+'×M'+num(p.boltD)+' 10.9 级（模板表值）',
+      irow('11.1.2','预紧力矩（干 / 润滑）',eff.boltN+'×M'+eff.boltD+' 10.9 级（模板表值'+(syncOn?'，螺栓规格同步自所选支承':'')+'）',
         tq[0]+' / '+tq[1],'N·m'),
       P('11.1.3','回转机构','预紧比校核')
     ]),
@@ -1341,9 +1520,22 @@ function compute(pIn){
       gearboxMin_kNm:Math.round(rope.drumTorque_kNm*num(p.gearboxSF))},
     luffingCylinder:{bore_mm:num(p.bore),rod_mm:num(p.rod),count:num(p.cylCount),
       stroke_mm:Math.round(luffCtrl.stroke_m*1000),Tmax_kN:Math.round(luffCtrl.Tmax_kN)},
-    slew:{raceDia_mm:num(p.raceDia),boltCount:num(p.boltN),boltSpec:'M'+num(p.boltD)+' 10.9',
-      boltCircle_m:num(p.boltCircle),torqueDry_Nm:tq[0],torqueLub_Nm:tq[1],
-      overturn_kNm:Math.round(maxOverturn.overturn_kNm)},
+    slew:{raceDia_mm:eff.raceDia,boltCount:eff.boltN,boltSpec:'M'+eff.boltD+' 10.9',
+      boltCircle_m:eff.boltCircle,torqueDry_Nm:tq[0],torqueLub_Nm:tq[1],
+      overturn_kNm:Math.round(maxOverturn.overturn_kNm),
+      bearing:selB?{model:selB.model,type:'单排四点接触球式外齿 01系列',
+        selectionMode:p.slewBearingMode||'auto',sync:!!p.slewSync,
+        DL_mm:selB.DL,D_mm:selB.D,d_mm:selB.d,H_mm:selB.H,D1_mm:selB.D1,D2_mm:selB.D2,
+        holeCount:selB.n,holeDia_mm:selB.hole,boltSpec:'M'+selB.bolt,
+        gearModule:selB.m,gearTeeth:selB.z,gearPitchDia_mm:selB.m*selB.z,
+        gearForceAllowNormalized_kN:selB.gearZ,gearForceAllowTempered_kN:selB.gearT,
+        C0a_kN:selB.C0a,weight_kg:selB.weight,
+        bearingUtil:+f(selCand.bearingUtil,3),gearUtil:+f(selCand.gearUtil,3),
+        marginBearing_pct:+f(selCand.marginBearing,1),marginGear_pct:+f(selCand.marginGear,1),
+        alternativeModel:altCand?altCand.bearing.model:null,
+        note:'样本数据为公开标准尺寸，订货以厂家样本/承载曲线确认为准'}
+        :{model:null,selectionMode:p.slewBearingMode||'auto',
+          note:'样本库无满足型号，需厂家定制/三排滚柱'}},
     hydraulics:{designPressure_MPa:num(p.designPressure)},
     summary:{controlCase:ctrl.swl_t+'t@'+ctrl.radius_m+'m',maxUtil:+f(ctrl.maxUtil,3),
       ropeSF:+f(rope.safety,2),luffingTmax_kN:Math.round(luffCtrl.Tmax_kN),
@@ -1355,7 +1547,8 @@ function compute(pIn){
     chapters:chapters,appendix:appendix,passN:passN,failN:failN,model:model,
     kn:kn,tele:tele,stowed:st,luffThrust:luffThrust,bookChapters:bookChapters,bookUnused:bookUnused,bookVerdictRows:bookVerdictRows,secGeom:secGeom,daf:dafR,chartDetail:chartDetail,
     hoist:hoistR,cylFull:cylF,slewFull:slewF,powerPump:pp,stowedFull:stowF,
-    personnel:pers,constantTension:ct,towerSec:towerSec,boomSec:boomSec,luffCtrlIdx:luffCtrlIdx,stowSupport:stowSup};
+    personnel:pers,constantTension:ct,towerSec:towerSec,boomSec:boomSec,luffCtrlIdx:luffCtrlIdx,stowSupport:stowSup,
+    slewBearing:slewSel,eff:eff,seq:seq};
 }
 
 // ---------- Excel（SpreadsheetML，无外部库） ----------
@@ -1469,9 +1662,15 @@ function buildXlsxBook(p,res,dateStr){
     if(m&&/[a-zA-Z°²³⁴/]/.test(m[1])&&m[1].length<=12){unit=m[1];label=label.slice(0,m.index).trim();}
     var v=p[k];
     if(typeof v==='boolean')v=v?1:0;
+    var effMap={raceDia:res.eff.raceDia,boltN:res.eff.boltN,boltD:res.eff.boltD,
+      boltCircle:res.eff.boltCircle,ringTeeth:res.eff.ringTeeth,
+      gearForceAllow:res.eff.gearForceAllow,boltStressArea:res.eff.boltStressArea};
+    var synced=res.slewBearing.selected&&p.slewSync&&effMap[k]!=null&&effMap[k]!==v;
+    if(effMap[k]!=null&&res.slewBearing.selected&&p.slewSync)v=effMap[k];
     params.push({key:k,label:label+' ['+k+']',value:v,unit:unit,
       note:k==='boomSections'?'总节数含主臂；Excel内改节数不增减行，改节数须回网页重新生成'
-        :(typeof DEFAULTS[k]==='number'?'黄色可改，改后活公式重算':''),
+        :(synced?'同步自所选回转支承，改载荷回网页重选'
+        :(typeof DEFAULTS[k]==='number'?'黄色可改，改后活公式重算':'')),
       gen:typeof DEFAULTS[k]!=='number'});
   });
   params.push({key:'tmaxGen',label:'变幅推力 Tmax 生成值 [tmaxGen]',value:Math.round(res.luffThrust),
@@ -1486,6 +1685,17 @@ function buildXlsxBook(p,res,dateStr){
   params.push({key:'ctrlSwlGen',label:'推力包络工况 SWL [ctrlSwlGen]',
     value:res.caseResults[res.luffCtrlIdx].swl_t,
     unit:'t',note:'T(α) 复算用',gen:true});
+  var selGen=res.slewBearing.selected;
+  params.push({key:'bearingModelGen',label:'所选回转支承型号 [bearingModelGen]',
+    value:selGen?selGen.bearing.model:'样本库无满足型号，需厂家定制/三排滚柱',
+    unit:'',note:'选型生成值，改载荷回网页重选',gen:true});
+  params.push({key:'bearingDLGen',label:'所选支承滚道中心径 DL [bearingDLGen]',
+    value:selGen?selGen.bearing.DL/1000:1,unit:'m',note:'承载校核活公式引用',gen:true});
+  params.push({key:'bearingC0aGen',label:'所选支承额定静载荷 C0a [bearingC0aGen]',
+    value:selGen?selGen.bearing.C0a:1,unit:'kN',note:'承载校核活公式引用',gen:true});
+  params.push({key:'bearingMarginGen',label:'选型最小裕量 [bearingMarginGen]',
+    value:selGen?+Math.min(selGen.marginBearing,selGen.marginGear).toFixed(1):-999,
+    unit:'%',note:'生成值，改载荷回网页重选',gen:true});
   params.push({key:'rMaxGen',label:'载荷表最大半径 [rMaxGen]',
     value:Math.max.apply(null,res.chart.map(function(c){return c.radius_m})),
     unit:'m',note:'自重弯矩缩放用',gen:true});
@@ -1504,7 +1714,8 @@ if(typeof module==='object' && module.exports){
   module.exports={DEFAULTS:DEFAULTS,compute:compute,buildExcel:buildExcel,parseChart:parseChart,
     parseChartStrict:parseChartStrict,validateParams:validateParams,validateWarnings:validateWarnings,
     normalizeParams:normalizeParams,effectiveSections:effectiveSections,sectionFields:sectionFields,
-    buildXlsxBook:buildXlsxBook,LABELS:LABELS};
+    buildXlsxBook:buildXlsxBook,LABELS:LABELS,SLEW_CATALOG:SLEW_CATALOG,
+    selectSlewBearing:selectSlewBearing,slewBearingCheck:slewBearingCheck,slewBearingByModel:slewBearingByModel};
   return;
 }
 
@@ -1521,6 +1732,8 @@ function fieldHtml(f){
     }).join('');
     return '<label class="f">'+label+'<select id="p_'+key+'" data-key="'+key+'">'+opts+'</select></label>';
   }
+  if(type==='checkbox')
+    return '<label class="f">'+label+'<input id="p_'+key+'" data-key="'+key+'" type="checkbox"'+(v?' checked':'')+'></label>';
   if(type==='textarea')
     return '<label class="f">'+label+'<textarea id="p_'+key+'" data-key="'+key+'">'+esc(v)+'</textarea></label>';
   if(type==='text')
@@ -1609,6 +1822,8 @@ function renderSummary(p,res){
     +metric('最大利用率（'+res.ctrl.ctrlSection+'）',f(res.ctrl.maxUtil,2),res.ctrl.maxUtil>1)
     +metric('变幅缸最大推力',f(res.luffCtrl.Tmax_kN,0)+' kN')
     +metric('最大倾覆力矩',f(res.maxOverturn.overturn_kNm,0)+' kN·m')
+    +metric('回转支承选型',res.slewBearing.selected?res.slewBearing.selected.bearing.model:'无满足型号',
+      !res.slewBearing.selected||!res.slewBearing.selected.pass)
     +metric('钢丝绳安全系数',f(res.rope.safety,2),res.rope.safety<4)
     +metric('设计动载系数 φ',f(res.phi,2))
     +metric('校核结论',res.passN+' 安全 / '+res.failN+' 不安全',res.failN>0);
@@ -1652,7 +1867,7 @@ function renderGA(p,res){
     +'<rect x="'+(ox-1.0*s)+'" y="'+(oy-2.6*s)+'" width="'+2.0*s+'" height="'+2.6*s+'" fill="#e3efe6" stroke="#14532d" stroke-width="2"/>'
     +'<line x1="16" y1="'+oy+'" x2="'+(W-16)+'" y2="'+oy+'" stroke="#44564c" stroke-width="2"/>'+g
     +'<text x="'+(ox-30)+'" y="'+(oy+16)+'" font-size="12" fill="#44564c">回转中心</text>'
-    +'<text x="'+(ox-1.0*s)+'" y="'+(oy-2.8*s)+'" font-size="12" fill="#44564c">基柱 Ø'+num(p.pedestalDia)+' · 支承滚道 Ø'+num(p.raceDia)+'</text>'+seg+'</svg>';
+    +'<text x="'+(ox-1.0*s)+'" y="'+(oy-2.8*s)+'" font-size="12" fill="#44564c">基柱 Ø'+num(p.pedestalDia)+' · 支承滚道 Ø'+res.eff.raceDia+'</text>'+seg+'</svg>';
   // 载荷曲线
   var pts=res.chart.slice().sort(function(a,b){return a.radius_m-b.radius_m});
   var maxR=Math.max.apply(null,pts.map(function(c){return c.radius_m}))*1.15;
@@ -1890,11 +2105,73 @@ function figSimpleSvg(p,res,kind){
     +'<text x="120" y="285" font-size="13" fill="'+ink+'">搁置支座反力 '+f(res.stowSupport.reaction_kN,0)
     +' kN · 风压 q='+f(res.stowed.q_Pa,0)+' Pa · 风力 '+f(res.stowed.windForce_kN,0)+' kN</text>','搁置状态');
 }
+function figSlewCurveSvg(p,res){
+  var sel=res.slewBearing.selected;
+  var W=720,H=360,ox=80,oy=310,cw=560,ch=240;
+  if(!sel)return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="承载包络">'
+    +'<text x="80" y="160" font-size="16" fill="#b3261e" font-weight="700">样本库无满足型号，需厂家定制/三排滚柱</text></svg>';
+  var b=sel.bearing,dl=b.DL/1000;
+  var mMax=b.C0a*dl/4*1.15, faMax=b.C0a*1.15;
+  function X(m){return ox+m/mMax*cw} function Y(fa){return oy-fa/faMax*ch}
+  var pts=res.caseResults.map(function(c){
+    var chk=slewBearingCheck(b,c.fa_kN,c.fr_kN,c.m_kNm,num(p.slewFs,1.45));
+    var fa=chk.method==='I'?chk.faI:chk.faII, m=chk.method==='I'?chk.mI:chk.mII;
+    return '<circle cx="'+X(m)+'" cy="'+Y(fa)+'" r="6" fill="#b3261e"/>'
+      +'<text x="'+(X(m)+10)+'" y="'+(Y(fa)-6)+'" font-size="12" fill="#b3261e">'
+      +c.swl_t+'t@'+c.radius_m+'m</text>';
+  }).join('');
+  var alt=res.slewBearing.alternative,altLine='';
+  if(alt){var ab=alt.bearing,adl=ab.DL/1000;
+    altLine='<line x1="'+X(0)+'" y1="'+Y(ab.C0a)+'" x2="'+X(ab.C0a*adl/4)+'" y2="'+Y(0)
+      +'" stroke="#9aa79e" stroke-dasharray="6 4"/>'
+      +'<text x="'+(X(ab.C0a*adl/4)-150)+'" y="'+(Y(0)-8)+'" font-size="12" fill="#5b6f62">备选 '
+      +ab.model+' 包络</text>';}
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="回转支承承载包络与工作点">'
+    +'<line x1="'+ox+'" y1="'+oy+'" x2="'+(ox+cw+30)+'" y2="'+oy+'" stroke="#44564c"/>'
+    +'<line x1="'+ox+'" y1="'+oy+'" x2="'+ox+'" y2="'+(oy-ch-30)+'" stroke="#44564c"/>'
+    +'<polygon points="'+X(0)+','+Y(0)+' '+X(0)+','+Y(b.C0a)+' '+X(b.C0a*dl/4)+','+Y(0)
+    +'" fill="#e3efe6" opacity=".8"/>'
+    +'<line x1="'+X(0)+'" y1="'+Y(b.C0a)+'" x2="'+X(b.C0a*dl/4)+'" y2="'+Y(0)
+    +'" stroke="#166534" stroke-width="2.5"/>'+altLine+pts
+    +'<text x="'+(ox+cw-120)+'" y="'+(oy+24)+'" font-size="12" fill="#44564c">M′ (kN·m)</text>'
+    +'<text x="'+(ox-8)+'" y="'+(oy-ch-38)+'" font-size="12" fill="#44564c">Fa′ (kN)</text>'
+    +'<text x="'+(ox+10)+'" y="'+(Y(b.C0a)-8)+'" font-size="13" fill="#14532d" font-weight="600">'
+    +b.model+' C0a='+b.C0a+'kN，M0=C0a·DL/4='+f(b.C0a*dl/4,0)+'kN·m（线性包络近似）</text>'
+    +'<text x="'+(ox+10)+'" y="'+(oy+24)+'" font-size="12" fill="#44564c">红点=各工况当量工作点（法Ⅰ/Ⅱ取小），须在包络内</text></svg>';
+}
+function renderSlewCard(p,res){
+  var box=$('slewCard'); if(!box)return;
+  var sel=res.slewBearing.selected,alt=res.slewBearing.alternative;
+  if(!sel){
+    box.innerHTML='<div class="slewcard bad"><strong>回转支承选型：样本库无满足型号，需厂家定制/三排滚柱</strong>'
+      +'<p class="note">当前载荷当量 Fa′/M′ 或齿轮圆周力超过样本库最大型号 011.75.3150，未硬选。'
+      +'请减小载荷/倾覆力矩，或按厂家定制/三排滚柱式另行选型。</p></div>';
+    return;
+  }
+  var b=sel.bearing;
+  box.innerHTML='<div class="slewcard'+(sel.pass?'':' bad')+'"><strong>回转支承选型（'
+    +(p.slewBearingMode==='manual'?'手动指定':'按载荷自动选型')+'）：'+b.model+'</strong>'
+    +(sel.pass?'':' <span class="bad">不满足承载/齿轮校核，请换大一号或改自动选型</span>')
+    +'<div class="slewgrid">'
+    +'<span>滚道 DL '+b.DL+' · 外径 '+b.D+' · 内径 '+b.d+' · 高 '+b.H+' mm</span>'
+    +'<span>安装孔 '+b.n+'×Ø'+b.hole+'（M'+b.bolt+'），节圆 D1 '+b.D1+' / D2 '+b.D2+'</span>'
+    +'<span>齿轮 m'+b.m+'×Z'+b.z+'，节圆 Ø'+(b.m*b.z)+'，圆周力 '+f(sel.gearForce_kN,0)
+    +' / 调质许用 '+b.gearT+' kN</span>'
+    +'<span>C0a '+b.C0a+' kN · 重量 '+b.weight+' kg</span>'
+    +'<span>滚道裕量 '+f(sel.marginBearing,1)+'% · 齿轮裕量 '+f(sel.marginGear,1)+'%</span>'
+    +'<span>备选大一号 '+(alt?alt.bearing.model+'（滚道裕量 '+f(alt.marginBearing,1)
+      +'%、齿轮裕量 '+f(alt.marginGear,1)+'%）':'—（已最大）')+'</span>'
+    +'</div><p class="note">样本数据为公开标准尺寸（01 系列外齿 011，DL800~3150 共 '
+    +SLEW_CATALOG.length+' 个型号），订货以厂家样本/承载曲线确认为准；'
+    +(p.slewSync?'第6章齿轮与第11章螺栓已同步引用所选支承，关同步开关可用填入参数覆盖。'
+      :'同步已关：第6/11章用填入参数。')+'</p></div>';
+}
 function bookFigHtml(p,res,b){
   var inner='';
   if(b.fig==='section')inner=figSectionSvg(p,res,b.data.secIdx);
   else if(b.fig==='boomSide')inner=figBoomSideSvg(p,res,b.data.caseIdx);
   else if(b.fig==='luffGeo')inner=figLuffGeoSvg(p,res);
+  else if(b.fig==='slewCurve')inner=figSlewCurveSvg(p,res);
   else inner=figSimpleSvg(p,res,b.fig);
   return '<figure class="bookfig">'+inner+'<figcaption>'+esc(b.title)+'</figcaption></figure>';
 }
@@ -1970,6 +2247,7 @@ function run(){
   }
   lastRes=compute(lastP);
   renderSummary(lastP,lastRes);
+  renderSlewCard(lastP,lastRes);
   renderGA(lastP,lastRes);
   renderFigures(lastP,lastRes);
   renderBook(lastP,lastRes);

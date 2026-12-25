@@ -40,7 +40,7 @@ function evalFormula(formula,vals){
     .replace(/MAX\(/g,'Math.max(').replace(/MIN\(/g,'Math.min(')
     .replace(/POWER\(/g,'Math.pow(').replace(/SQRT\(/g,'Math.sqrt(')
     .replace(/ABS\(/g,'Math.abs(').replace(/ATAN\(/g,'Math.atan(')
-    .replace(/COS\(/g,'Math.cos(').replace(/SIN\(/g,'Math.sin(')
+    .replace(/COS\(/g,'Math.cos(').replace(/SIN\(/g,'Math.sin(').replace(/TAN\(/g,'Math.tan(')
     .replace(/PI\(\)/g,'Math.PI').replace(/\^/g,'**');
   return Function('"use strict";return ('+js+');')();
 }
@@ -147,6 +147,22 @@ var normXml=Object.keys(files).map(function(k){return files[k];}).join('');
  .forEach(function(t){ok(normXml.indexOf(t)>=0,'norm text '+t);});
 ok(res.appendix.pending.join('').indexOf('规范版本确认')>=0,'pending norm version');
 ok(res.appendix.pending.join('').indexOf('CCS 3.2.11.1')>=0,'pending stowed diff');
+
+// ---- 回转支承选型导出 ----
+ok(param.indexOf('bearingModelGen')>0&&param.indexOf('011.60.2000')>0,'xlsx param selected bearing model');
+ok(param.indexOf('bearingC0aGen')>0&&param.indexOf('改载荷回网页重选')>0,'xlsx bearing gen rows + note');
+var ch4Xml=chSheets[2];
+ok(ch4Xml.indexOf('载荷谱')>0&&ch4Xml.indexOf('支承滚道承载校核')>0,'xlsx ch4 spectrum + bearing check');
+ok(ch4Xml.indexOf('011.60.2000')>0,'xlsx ch4 selected model');
+// 承载利用率活公式求值 ≈ 计算核心
+var utilRowF=null;
+ch4Xml.split('<row').forEach(function(seg){
+  if(seg.indexOf('支承滚道承载校核')>0){var mm=seg.match(/<c r="D\d+"[^>]*><f>([^<]*)<\/f>/);if(mm)utilRowF=mm[1];}
+});
+ok(!!utilRowF,'xlsx bearing util live formula exists');
+if(utilRowF)approx(evalFormula(utilRowF.replace(/&quot;/g,'"'),vals),
+  res.slewBearing.selected.bearingUtil,0.01,'xlsx bearing util eval = core');
+ok(normXml.indexOf('支承自动选型')>0,'xlsx normMap slew selection row');
 
 console.log('export: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

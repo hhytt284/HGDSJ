@@ -141,7 +141,7 @@ function slewFull(o){
   return {omega_rads:omega,Mfric_kNm:Mfric,fricNote:fricNote,Mwind_kNm:Mwind,Mtilt_kNm:Mtilt,
     Minertia_kNm:Minertia,Mresist_kNm:Mresist,totalRatio:totalRatio,
     reducerTorque_kNm:Mresist/o.driveCount,
-    gearForce_kN:Mresist/(o.raceDia_mm/2000),
+    gearForce_kN:Mresist/((o.gearPitchDia_mm||o.raceDia_mm)/2000), // 齿轮圆周力按齿圈节圆半径（无节圆时退回滚道半径）
     brakeReq_Nm:brakeReq,brakeSF:o.brakeRated_Nm/brakeReq,
     motorTorque_Nm:motorTorque,motorRpm:motorRpm,motorDisp_cm3:disp,flow_Lmin:flow,
     power_kW:Mresist*omega/(o.slewEta||0.85)};
