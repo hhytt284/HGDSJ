@@ -1,0 +1,164 @@
+// HGDSJ 回归测试：匿名数值算例（node tests/regression.test.js）
+'use strict';
+var C=require('../js/calc.js'), app=require('../js/app.js');
+var n=0,fail=0;
+function ok(cond,name){n++;if(!cond){fail++;console.log('FAIL',name);}}
+function approx(a,b,tol,name){ok(Math.abs(a-b)<=tol,name+' got='+a+' want~'+b);}
+
+// ---- 计算核心纯函数 ----
+var bc=C.boomCase({swl_t:8,hook_t:0.35,radius_m:15,phi:1.33,allow_MPa:231.6,
+  sections:[{name:'s',Ix_mm4:1.608e9,Z_mm:362,root_m:8.5,selfMoment_kNm:155}]});
+approx(bc[0].W_mm3,4.443e6,2000,'boomCase W');
+ok(bc[0].pass===true,'boomCase pass');
+var rp=C.rope({phi:1.33,swl_t:15,hook_t:0.35,falls:1,eta:0.98,guides:1,breaking_kN:882,
+  drumPitch_mm:760,liftHeight_m:90,drumDia_mm:600,layers:3,ropeDia_mm:32,groovePitch_mm:34});
+approx(rp.Smax_kN,204.4,0.5,'rope Smax');approx(rp.safety,4.32,0.01,'rope SF');
+approx(rp.drumTorque_kNm,77.7,0.3,'rope drum torque');approx(rp.grooveLength_mm,599,3,'rope groove');
+var lf=C.luffing({phi:1.33,swl_t:15,hook_t:0.35,boomLen_m:10.5,boomWeight_kN:115,boomCg_m:4.41,
+  rodAlong_m:4.875,rodPerp_m:-0.43,baseX_m:1.543,baseY_m:-1.698,alphaMin:0,alphaMax:71});
+approx(lf.Tmax_kN,1222,3,'luffing Tmax');approx(lf.stroke_m,2.62,0.03,'luffing stroke');
+ok(lf.alphaAtMax===0,'luffing alpha at max');
+var sw=C.slew({phi:1.33,swl_t:8,hook_t:0.35,radius_m:15,selfMoment_kNm:1145,
+  craneMass_t:19,boltCount:48,boltCircle_m:1.891});
+approx(sw.overturn_kNm,2779,3,'slew overturn');approx(sw.boltLoad_kN,116.9,0.5,'slew bolt');
+approx(C.pipeWall({P_MPa:25,D_mm:36,K_MPa:100}).t_mm,5.5,1.2,'pipe wall ballpark');
+var cy=C.cylinder({thrust_kN:1222,bore_mm:220,rod_mm:160,count:2,length_mm:4200});
+approx(cy.pressure_MPa,16.07,0.05,'cyl pressure');approx(cy.bucklingSF,6.07,0.05,'cyl buckling SF');
+var kn=C.knuckle({phi:1.33,swl_t:8,hook_t:0.35,mainLen_m:10,jibLen_m:8,mainAngle_deg:60,
+  jibAngle_deg:20,knuckleArm_m:1.2,jibWeight_kN:30,mainWeight_kN:60,
+  jibIx_mm4:1.608e9,jibZ_mm:362,mainIx_mm4:4.9e9,mainZ_mm:456});
+ok(kn.radius_m>12&&kn.radius_m<13,'knuckle radius');ok(kn.knuckleThrust_kN>700,'knuckle thrust');
+approx(C.telescopicCyl({sectionWeight_kN:25,alpha_deg:38,mu:0.1,sliderFriction_kN:8}).thrust_kN,25.4,0.5,'tele cyl');
+approx(C.stowed({wind_ms:55,C:1.6,area_m2:40,cgHeight_m:8}).q_Pa,1854,2,'stowed q');
+approx(C.offlead({phi:1.33,swl_t:8,hook_t:0.35,angle_deg:3,radius_m:15}).sideForce_kN,5.7,0.2,'offlead');
+approx(C.slewEquivalent({vertical_kN:268,overturn_kNm:2779,fs:1.45}).MPrime_kNm,4030,5,'slew equiv M');
+ok(C.pin({load_kN:1222,d_mm:175,shearPlanes:2,thickness_mm:40,plates:2}).shear_MPa<30,'pin shear');
+ok(C.slider({moment_kNm:863,overlap_m:1.7,length_mm:200,width_mm:180}).pressure_MPa<20,'slider pressure');
+approx(C.fleetAngle({drumWidth_mm:500,distance_mm:8000}).angle_deg,1.79,0.02,'fleet angle');
+approx(C.testLoad({swl_t:8}).proof_t,10,0.001,'proof 8t');
+approx(C.testLoad({swl_t:30}).proof_t,35,0.001,'proof 30t');
+approx(C.testLoad({swl_t:60}).proof_t,66,0.001,'proof 60t');
+ok(C.plateBuckling({stressRatio:1,t_mm:14,b_mm:450}).sigmaCr_MPa>600,'plate buckling');
+// DAF / 专项
+var daf=C.daf({alphaUp:1.3,alphaDown:2,psiCZ:1.15,swl_t:3,qUp_t:0.485,qDown_t:0.71});
+approx(daf.K,0.65,0.001,'DAF K');approx(daf.bvTotal,1.495,0.001,'DAF bv total');
+approx(daf.subseaLimit_t,1.555,0.01,'subsea limit');approx(daf.personnelLimit_t,1.5,0.001,'personnel limit');
+var pers=C.personnel({swl_t:3,total_t:0.6,ropeBreak_kN:882,falls:1,eta:0.98,guides:1,phi:1.33,ropeSfReq:4});
+ok(pers.passLoad&&pers.passRope,'personnel pass');ok(pers.ropeSfReq===8,'personnel sf req MAX(2x,8)');
+ok(!C.personnel({swl_t:3,total_t:2,ropeBreak_kN:882,falls:1,eta:0.98,guides:1,phi:1.33,ropeSfReq:4}).passLoad,'personnel overload fails');
+approx(C.constantTension({load_t:2,speed_ms:0.5,eta:0.8}).power_kW,12.26,0.05,'CT power');
+// 起升深化
+var ho=C.hoist({phi:1.33,swl_t:15,hook_t:0.35,falls:1,eta:0.98,guides:1,ropeBreak_kN:882,
+  ropeSfReq:4,diameterRatio:18,ropeDia_mm:32,drumDia_mm:600,layers:3,hoistSpeed_mmin:10,
+  gearRatio:80,gearEta:0.95,hoistEta:0.85,motorDp_MPa:25});
+approx(ho.Q0_kN,150.6,0.3,'hoist Q0');approx(ho.breakDemand_kN,817,2,'break demand');
+ok(ho.minSheaveDia_mm===576,'min sheave dia');approx(ho.drumRpm,4.19,0.02,'drum rpm');
+approx(ho.power_kW,29.5,0.2,'hoist power');approx(ho.motorTorque_Nm,1022,5,'hoist motor torque');
+approx(ho.motorRpm,335,2,'hoist motor rpm');approx(ho.motorDisp_cm3,279,3,'hoist motor disp');
+approx(ho.flow_Lmin,98.5,1,'hoist flow');
+// 油缸深化
+var cf=C.cylinderFull({thrust_kN:1222,bore_mm:220,rod_mm:160,count:2,designPressure_MPa:25,
+  length_mm:4200,stroke_mm:2620,extendTime_s:90,retractTime_s:60});
+approx(cf.reqBore_mm,176.4,0.5,'req bore');approx(cf.flowExtend_Lmin,132.8,1,'flow extend');
+approx(cf.flowRetract_Lmin,93.8,1,'flow retract');approx(cf.power_kW,39.5,0.5,'cyl power');
+// 回转深化
+var sf=C.slewFull({slewSpeed_rpm:0.6,windForce_kN:15.7,windRadius_m:10,vertical_kN:268,
+  heel_deg:5,cgRadius_m:2,inertia_kgm2:2.2e6,accelTime_s:5,frictionModel:'rolling',muRoll:0.005,
+  overturn_kNm:2779,raceDia_mm:2000,reducerRatio:80,ringTeeth:100,pinionTeeth:15,
+  driveCount:2,motorDp_MPa:25,brakeRated_Nm:400});
+approx(sf.Mfric_kNm,29.1,0.5,'slew friction rolling');approx(sf.Mresist_kNm,260,3,'slew resist');
+approx(sf.reducerTorque_kNm,130,2,'reducer torque');approx(sf.gearForce_kN,260,3,'gear force');
+approx(sf.brakeSF,2.09,0.05,'brake SF');approx(sf.motorRpm,320,1,'slew motor rpm');
+var sf2=C.slewFull({slewSpeed_rpm:0.6,windForce_kN:0,windRadius_m:10,vertical_kN:268,
+  heel_deg:0,cgRadius_m:2,inertia_kgm2:0,accelTime_s:5,frictionModel:'simple',muSimple:0.01,
+  overturn_kNm:2779,raceDia_mm:2000,reducerRatio:80,ringTeeth:100,pinionTeeth:15,
+  driveCount:2,motorDp_MPa:25,brakeRated_Nm:400});
+approx(sf2.Mfric_kNm,2.68,0.05,'slew friction simple');
+var bp=C.boltPreload({torque_Nm:1700,K:0.2,d_mm:30,stressArea_mm2:561,yield_MPa:900,boltLoad_kN:117});
+approx(bp.preload_kN,283,2,'bolt preload');approx(bp.preloadRatio,0.56,0.02,'preload ratio');
+approx(bp.separationSF,2.42,0.05,'separation SF');
+// 电机泵
+var pp=C.powerPump({hoistPower_kW:29.5,cylPower_kW:39.5,slewPower_kW:19.3,kSimulPower:0.75,
+  hoistFlow_Lmin:98.5,cylFlow_Lmin:132.8,slewFlow_Lmin:49.9,kSimulFlow:0.8,
+  pumpCount:2,pumpDisp_cm3:100,pumpSpeed_rpm:1450,pumpVolEta:0.95,
+  hoistDp_MPa:25,cylPressure_MPa:16.1,slewDp_MPa:25});
+approx(pp.demandPower_kW,66.2,0.5,'demand power');approx(pp.pumpFlow_Lmin,275.5,1,'pump flow');
+ok(pp.demandFlow_Lmin<pp.pumpFlow_Lmin,'flow ok');ok(pp.systemPressure_MPa===25,'system pressure');
+// 截面
+var box=C.boxSection({b_mm:900,h_mm:900,tfTop_mm:25,tfBot_mm:25,tw_mm:20});
+ok(box.A_mm2===79000,'box A');approx(box.Wmin_mm3,2.369e7,1e5,'box W');approx(box.yc_mm,450,0.1,'box yc sym');
+var box2=C.boxSection({b_mm:600,h_mm:724,tfTop_mm:10,tfBot_mm:13,tw_mm:8});
+ok(box2.yc_mm<362,'box yc offset toward thick flange');ok(box2.Wtop_mm3<box2.Wbot_mm3,'box Wmin top');
+var tube=C.tubeSection({D_mm:1800,t_mm:25});
+approx(tube.A_mm2,139486,500,'tube A');approx(tube.W_mm3,6.1e7,2e6,'tube W');
+var cs=C.combinedStress({N_kN:268,M_kNm:2779,V_kN:5.7,A_mm2:79000,W_mm3:2.369e7,
+  shearArea_mm2:34000,allow_MPa:231.6});
+approx(cs.sigmaCp_MPa,121,2,'combined sigma');ok(cs.pass,'combined pass');
+var col=C.columnBuckling({mu:1,L_mm:6000,r_mm:367,fy_MPa:355,allow_MPa:231.6});
+approx(col.lambda,16.3,0.2,'column lambda');ok(col.phi>0.9&&col.phi<=1,'column phi');
+var col2=C.columnBuckling({mu:1,L_mm:20000,r_mm:200,fy_MPa:355,allow_MPa:231.6});
+ok(col2.phi<col.phi,'slender phi smaller');
+approx(C.shellBuckling({D_mm:1800,t_mm:25,knockdown:0.35}).sigmaCr_MPa,1212,10,'shell buckling');
+var sh=C.shaftCheck({load_kN:1222,d_mm:220,span_mm:550,plateT_mm:50,plateN:2});
+approx(sh.sigma_MPa,161,3,'shaft sigma');approx(sh.bearing_MPa,55.5,1,'shaft bearing');
+approx(C.bearingStatic({C0_kN:2500,load_kN:1222}).SF,2.05,0.02,'bearing SF');
+// 搁置 III
+var st=C.stowedFull({wind_ms:55,C:1.6,area_m2:40,mass_t:24.7,tilt_deg:5,aVert_g:0.3,
+  aHoriz_g:0.15,cgHeight_m:8,A_mm2:139486,W_mm3:6.1e7});
+approx(st.q_Pa,1854,2,'stowIII q');approx(st.Q_kN,314,2,'stowIII Q');
+ok(st.caseA.sec.sigmaCp_MPa<30&&st.caseB.sec.sigmaCp_MPa<30,'stowIII sigma low');
+ok(st.caseB.Fy_kN>st.caseA.Fx_kN,'stowIII caseB shear bigger');
+var sup=C.stowSupport({boomWeight_kN:115,cgDist_m:12,supportDist_m:18,windMoment_kNm:949,
+  pinD_mm:80,pinSpan_mm:300,plateT_mm:25,plateN:2});
+approx(sup.reaction_kN,129.4,1,'stow support reaction');ok(sup.pinSigma_MPa<237,'stow pin sigma');
+// 逐行 q
+var rows=C.chartRows({chart:[{radius_m:5,swl_t:15},{radius_m:22,swl_t:3}],hook_t:0.35,
+  ropeKgM:4.5,payoutUp_m:30,payoutDown_m:80,K:0.65});
+approx(rows[0].qUp_t,0.485,0.001,'qUp');approx(rows[0].qDown_t,0.71,0.001,'qDown');
+ok(rows[0].subseaLimit_t>rows[1].subseaLimit_t,'subsea rows order');
+approx(rows[1].personnelLimit_t,1.5,0.001,'personnel row limit');
+
+// ---- 整机 compute（默认 3T22M）----
+var r=app.compute(app.DEFAULTS);
+approx(r.phi,1.33,0.001,'phi API controls');approx(r.allow,231.6,0.5,'allow');
+ok(r.ctrl.swl_t===8&&r.ctrl.radius_m===15,'control case 8t@15m');
+approx(r.ctrl.maxUtil,0.838,0.005,'max util 0.838');ok(r.ctrl.maxUtil<=0.88,'util <=0.88');
+approx(r.rope.safety,4.32,0.01,'SF 4.32');approx(r.luffCtrl.Tmax_kN,1222,3,'Tmax 1222');
+approx(r.luffCtrl.stroke_m,2.62,0.03,'stroke 2.62');
+approx(r.maxOverturn.overturn_kNm,2779,3,'overturn 2779');
+ok(r.failN===0,'default 0 fail');ok(r.passN>=50,'default pass>=50 got '+r.passN);
+['telescopic','knuckle','straight','knuckleTelescopic'].forEach(function(t){
+  var rr=app.compute(Object.assign({},app.DEFAULTS,{craneType:t}));
+  ok(rr.failN===0,t+' 0 fail (pass '+rr.passN+')');
+});
+var rs=app.compute(Object.assign({},app.DEFAULTS,{chkPersonnel:true,chkSubsea:true,chkAHC:true}));
+ok(rs.failN===0&&rs.passN===r.passN+4,'specials on +4 checks pass');
+var bad=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,15\n15,8\n22,6'}));
+ok(bad.failN>0&&bad.ctrl.maxUtil>1,'overload chart fails honestly');
+var man=app.compute(Object.assign({},app.DEFAULTS,{luffManualT:900}));
+approx(man.luffThrust,900,0.001,'manual thrust override');
+ok(man.cyl.pressure_MPa<r.cyl.pressure_MPa,'manual thrust lowers pressure');
+ok(r.appendix.loadRows.length===3,'appendix 3 rows');
+ok(r.appendix.pending.length>=8,'pending list');
+ok(r.model.summary.pass===r.passN,'model summary pass');
+ok(r.chapters.length===3,'3 chapters');
+// ---- 校验 ----
+function errs(patch){return app.validateParams(Object.assign({},app.DEFAULTS,patch));}
+ok(errs({}).length===0,'validate defaults clean');
+ok(errs({rod:220}).some(function(e){return e.key==='rod'}),'validate rod<bore');
+ok(errs({rMin:25}).length>0,'validate rMin<rMax');
+ok(errs({swl:-1}).length>0,'validate positive');
+ok(errs({swl:''}).length>0,'validate empty');
+ok(errs({eta:1.5}).length>0,'validate eta range');
+ok(errs({falls:1.5}).length>0,'validate integer falls');
+ok(errs({loadChart:'15,8\n5,15'}).some(function(e){return /递增/.test(e.msg)}),'validate chart radius order');
+ok(errs({loadChart:'5,8\n15,15'}).some(function(e){return /SWL/.test(e.msg)}),'validate chart swl order');
+ok(errs({loadChart:'abc'}).length>0,'validate chart format');
+ok(errs({loadChart:'5,15\n30,3'}).length>0,'validate chart exceeds Rmax');
+ok(errs({alphaDown:1.0}).length>0,'validate alphaDown>=alphaUp');
+ok(errs({fy:50}).length>0,'validate fy range');
+var pc=app.parseChartStrict('5,15\n15，8\n22,3');
+ok(pc.rows.length===3&&pc.errors.length===0,'parseChartStrict fullwidth comma');
+
+console.log('regression: '+n+' assertions, '+fail+' failed');
+process.exit(fail?1:0);
