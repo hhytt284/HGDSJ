@@ -1,0 +1,98 @@
+[
+ {
+  "path": "calc/3T22M-reference-calcbook-v1.3.xlsx",
+  "b64": "calc__3T22M-reference-calcbook-v1.3.xlsx.b64",
+  "size": 24292,
+  "sha256": "de54b4d8e9056179396910e87cb3f967f862ea480560bf7acc53824b10f3c2cb"
+ },
+ {
+  "path": "drawings/GA.png",
+  "b64": "drawings__GA.png.b64",
+  "size": 154239,
+  "sha256": "cd1bf41a24e81d8a888e6854536e196582001d8f418a7e7a5cd619c552468ed1"
+ },
+ {
+  "path": "reference/JE-3T22M-TB-00JS-reference.xls",
+  "b64": "reference__JE-3T22M-TB-00JS-reference.xls.b64",
+  "size": 2626560,
+  "sha256": "a33c175d1cb162239968d695157754d1cf3b39d8495a831db23ac122653ed197"
+ },
+ {
+  "path": "reference/motor-power-calc.xlsx",
+  "b64": "reference__motor-power-calc.xlsx.b64",
+  "size": 12275,
+  "sha256": "9402a5cd946c5b1cb9303752464bc0b0aeb46b1a860ac716c67f584ffadc540f"
+ },
+ {
+  "path": "reference/working-years-load-spectrum.xlsx",
+  "b64": "reference__working-years-load-spectrum.xlsx.b64",
+  "size": 51573,
+  "sha256": "6798dbccf9d1748b890f900390d3d856fe476e9240e0a932ae529c20e5afbb10"
+ },
+ {
+  "path": "reference/drum-params.xlsx",
+  "b64": "reference__drum-params.xlsx.b64",
+  "size": 10500,
+  "sha256": "81ffd1bc94c3845c585e58d09ec8a42275c05151a8807c18f34026567ab74666"
+ },
+ {
+  "path": "reference/M10-M60-bolt-torque.xlsx",
+  "b64": "reference__M10-M60-bolt-torque.xlsx.b64",
+  "size": 10848,
+  "sha256": "ea81cae2a835d16c19477e647a7def21da7492e76bafc797b116ed6d4616fdb0"
+ },
+ {
+  "path": "reference/hydraulic-pipe-wall-EN.xls",
+  "b64": "reference__hydraulic-pipe-wall-EN.xls.b64",
+  "size": 44032,
+  "sha256": "290e13d4453ad1453f87830aeedfce704861c3dfd026ae3f9171b6d838c9e23c"
+ },
+ {
+  "path": "reference/5T20M-knuckle-telescopic-calc.xls",
+  "b64": "reference__5T20M-knuckle-telescopic-calc.xls.b64",
+  "size": 1755648,
+  "sha256": "3f75050cb2a1373c2fc913c66b36881d1601ef6b6b32e0f3a821f78c24202a48"
+ },
+ {
+  "path": "reference/25T-hydraulic-winch-calc.xls",
+  "b64": "reference__25T-hydraulic-winch-calc.xls.b64",
+  "size": 36352,
+  "sha256": "622a8fb3669e9d9ffa20060769aa653545a976304f72d8ca8c5fe1e7310bd5b6"
+ },
+ {
+  "path": "reference/1T12M-knuckle-telescopic-calc.xls",
+  "b64": "reference__1T12M-knuckle-telescopic-calc.xls.b64",
+  "size": 2133504,
+  "sha256": "d63a78ea66dcfd79c2ac1536ea2661a8a6ebbf0c6f4d4e2c7169b6de0bf9c646"
+ },
+ {
+  "path": "reference/passive-wave-compensation.docx",
+  "b64": "reference__passive-wave-compensation.docx.b64",
+  "size": 83421,
+  "sha256": "5d06c7aefb04f2451a97b399f072330a0825a59abc72182b30e09055d6a924a3"
+ },
+ {
+  "path": "reference/constant-tension-operation.docx",
+  "b64": "reference__constant-tension-operation.docx.b64",
+  "size": 14924,
+  "sha256": "c4134a9e28e044296115e3e1bc203fc791af103b0ccdd910fd2abfc433fb9258"
+ },
+ {
+  "path": "reference/active-heave-compensation-winch.doc",
+  "b64": "reference__active-heave-compensation-winch.doc.b64",
+  "size": 11539968,
+  "sha256": "1a67ee56e0caec4b8e2db75c5f16338e3d25fd25a53205430af304d511816c41"
+ },
+ {
+  "path": "reference/scan-13pages.pdf",
+  "b64": "reference__scan-13pages.pdf.b64",
+  "size": 3356769,
+  "sha256": "7a508b2606bff751e7b93c61175f9c1e87759563fe6b12dac27b0cdabecf7952"
+ },
+ {
+  "path": "reference/offshore-crane-dynamic-factors.pdf",
+  "b64": "reference__offshore-crane-dynamic-factors.pdf.b64",
+  "size": 98147,
+  "sha256": "d39edbf61de5c4d0ab27ce3eb244f0985ef01cae9ee12e4e0d47175ecc3ae9f7"
+ }
+]

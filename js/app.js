@@ -15,7 +15,9 @@ var FIELDS=[
 var TORQUE={24:[850,748],27:[1250,1100],30:[1700,1496],33:[2200,1936],36:[2800,2464]};
 var $=function(id){return document.getElementById(id)};
 $('params').innerHTML=FIELDS.map(function(f){return '<label>'+f[1]+'<input id="p_'+f[0]+'" type="number" step="any" value="'+f[2]+'"></label>'}).join('');
-function P(){var o={};FIELDS.forEach(function(f){o[f[0]]=parseFloat($('p_'+f[0]).value)});return o}
+function P(){var o={};FIELDS.forEach(function(f){o[f[0]]=parseFloat($('p_'+f[0]).value)});
+ ['mainLen','jibLen','mainAng','jibAng','stowWind','stowArea'].forEach(function(k){o[k]=parseFloat($('p_'+k).value)});
+ o.type=$('craneType').value;return o}
 function fmt(n,d){return Number(n).toFixed(d==null?1:d)}
 var lastModel=null;
 function run(){
@@ -48,7 +50,24 @@ function run(){
  +'<tr><td>活塞杆屈曲安全系数</td><td>'+fmt(cyl.bucklingSF,2)+'</td><td class="'+(cyl.bucklingSF>=3.5?'ok':'bad')+'">'+(cyl.bucklingSF>=3.5?'通过':'不足')+'</td></tr>'
  +'<tr><td>回转倾覆力矩 / 单栓载荷</td><td>'+fmt(slew.overturn_kNm,0)+' kN·m / '+fmt(slew.boltLoad_kN,0)+' kN</td><td>M'+p.boltD+' 10.9级预紧 '+tq[0]+'/'+tq[1]+' N·m</td></tr>'
  +'<tr><td>主压管壁厚需求</td><td>'+fmt(pipe.t_mm,2)+' mm（Ø'+p.pipeD+'）</td><td>选 ≥'+Math.ceil(pipe.t_mm*2)/2+' mm</td></tr></table>';
- lastModel={project:'HGDSJ',loadChart:cases.map(c=>({swl_t:c[0],radius_m:c[1]})),phi:p.phi,material:{grade:'AH36',fy_MPa:p.fy,allow_MPa:p.allow},
+ var typeHtml='',typeName={telescopic:'直臂伸缩吊',knuckle:'折臂吊',straight:'直臂吊',knuckleTelescopic:'折臂伸缩吊'}[p.type];
+ if(p.type==='knuckle'||p.type==='knuckleTelescopic'){
+   var kn=C.knuckle({phi:p.phi,swl_t:p.swl2,hook_t:p.hook,mainLen_m:p.mainLen,jibLen_m:p.jibLen,mainAngle_deg:p.mainAng,jibAngle_deg:p.jibAng,knuckleArm_m:1.2,jibWeight_kN:30,mainWeight_kN:60,jibIx_mm4:p.ix2*1e9,jibZ_mm:p.z2,mainIx_mm4:p.ixMain*1e9,mainZ_mm:p.zMain});
+   typeHtml='<tr><td>'+typeName+'：折臂铰点弯矩/折臂缸推力</td><td>'+fmt(kn.knuckleMoment_kNm,0)+' kN·m / '+fmt(kn.knuckleThrust_kN,0)+' kN</td><td>前臂应力 '+fmt(kn.jibSigma_MPa,0)+' MPa</td></tr>'
+   +'<tr><td>'+typeName+'：主臂根部弯矩/应力，工作半径</td><td>'+fmt(kn.mainMoment_kNm,0)+' kN·m / '+fmt(kn.mainSigma_MPa,0)+' MPa，R='+fmt(kn.radius_m,1)+' m</td><td class="'+(kn.mainSigma_MPa<=p.allow?'ok':'bad')+'">'+(kn.mainSigma_MPa<=p.allow?'通过':'超限')+'</td></tr>';
+ }
+ if(p.type==='telescopic'||p.type==='knuckleTelescopic'){
+   var tc=C.telescopicCyl({sectionWeight_kN:25,alpha_deg:38,mu:0.1,sliderFriction_kN:8});
+   typeHtml+='<tr><td>'+typeName+'：伸缩缸推力估算（单节）</td><td>'+fmt(tc.thrust_kN,0)+' kN</td><td>含摩擦与倾角分量</td></tr>';
+ }
+ if(p.type==='straight'){
+   typeHtml+='<tr><td>直臂吊：无伸缩/折臂机构</td><td>仅变幅+起升+回转</td><td>臂架按主臂截面单节校核</td></tr>';
+ }
+ var st=C.stowed({wind_ms:p.stowWind,C:1.6,area_m2:p.stowArea,cgHeight_m:8});
+ typeHtml+='<tr><td>搁置状态风载（工况Ⅲ）</td><td>q='+fmt(st.q_Pa,0)+' Pa，F='+fmt(st.windForce_kN,0)+' kN，M='+fmt(st.moment_kNm,0)+' kN·m</td><td>基座/搁置支座校核输入</td></tr>';
+ $('results').innerHTML=$('results').innerHTML.replace('</table>','') ; // noop safeguard
+ $('results').insertAdjacentHTML('beforeend','<table style="margin-top:12px"><tr><th>机型专项计算（'+typeName+'）</th><th>结果</th><th>判定/说明</th></tr>'+typeHtml+'</table>');
+ lastModel={project:'HGDSJ',craneType:p.type,craneTypeName:typeName,loadChart:cases.map(c=>({swl_t:c[0],radius_m:c[1]})),phi:p.phi,material:{grade:'AH36',fy_MPa:p.fy,allow_MPa:p.allow},
   boomSections:secs.map(s=>({name:s.name,height_mm:s.Z_mm*2,Ix_mm4:Math.round(s.Ix_mm4),W_mm3:Math.round(s.Ix_mm4/s.Z_mm)})),
   strengthening:{section1_flangeAdd_mm:p.add1,section2_flangeAdd_mm:p.add2,note:'向内加厚，外形不变'},
   hoist:{ropeDia_mm:p.ropeDia,breaking_kN:p.ropeBreak,drumDia_mm:p.drumDia,grooveLength_mm:Math.round(rope.grooveLength_mm),gearboxMin_kNm:Math.round(rope.drumTorque_kNm*1.1)},

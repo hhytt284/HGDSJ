@@ -34,5 +34,19 @@ function cylinder(o){ var A=Math.PI*o.bore_mm*o.bore_mm/4*o.count;
   var p=o.thrust_kN*1000/A; var J=Math.PI*Math.pow(o.rod_mm,4)/64;
   var Pk=Math.PI*Math.PI*206000*J/Math.pow((o.mu||1)*o.length_mm,2)/1000; // kN per cyl
   return {pressure_MPa:p,buckling_kN:Pk*o.count,bucklingSF:Pk*o.count/o.thrust_kN}; }
-return {boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeWall,cylinder:cylinder};
+function knuckle(o){ // main boom + jib, knuckle cylinder thrust about knuckle pin
+  var Q=o.phi*(o.swl_t+o.hook_t)*9.81;
+  var a1=o.mainAngle_deg*Math.PI/180, a2=o.jibAngle_deg*Math.PI/180;
+  var tipX=o.mainLen_m*Math.cos(a1)+o.jibLen_m*Math.cos(a2);
+  var Mknuckle=Q*o.jibLen_m*Math.cos(a2)+o.jibWeight_kN*(o.jibLen_m/2)*Math.cos(a2);
+  var Tjib=Mknuckle/o.knuckleArm_m;
+  var Mmain=Q*tipX+o.mainWeight_kN*(o.mainLen_m/2)*Math.cos(a1)+o.jibWeight_kN*(o.mainLen_m*Math.cos(a1)+(o.jibLen_m/2)*Math.cos(a2));
+  return {radius_m:tipX,knuckleMoment_kNm:Mknuckle,knuckleThrust_kN:Tjib,mainMoment_kNm:Mmain,
+    jibSigma_MPa:Mknuckle*1e6/(o.jibIx_mm4/o.jibZ_mm),mainSigma_MPa:Mmain*1e6/(o.mainIx_mm4/o.mainZ_mm)}; }
+function telescopicCyl(o){ // friction + inclination component
+  var F=o.sectionWeight_kN*(Math.sin(o.alpha_deg*Math.PI/180)+o.mu*Math.cos(o.alpha_deg*Math.PI/180))+o.sliderFriction_kN;
+  return {thrust_kN:F}; }
+function stowed(o){ var q=0.613*o.wind_ms*o.wind_ms; var F=o.C*q*o.area_m2/1000;
+  return {q_Pa:q,windForce_kN:F,moment_kNm:F*o.cgHeight_m}; }
+return {boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeWall,cylinder:cylinder,knuckle:knuckle,telescopicCyl:telescopicCyl,stowed:stowed};
 });
