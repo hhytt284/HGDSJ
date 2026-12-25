@@ -48,5 +48,17 @@ function telescopicCyl(o){ // friction + inclination component
   return {thrust_kN:F}; }
 function stowed(o){ var q=0.613*o.wind_ms*o.wind_ms; var F=o.C*q*o.area_m2/1000;
   return {q_Pa:q,windForce_kN:F,moment_kNm:F*o.cgHeight_m}; }
-return {boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeWall,cylinder:cylinder,knuckle:knuckle,telescopicCyl:telescopicCyl,stowed:stowed};
+function offlead(o){ var F=o.phi*(o.swl_t+o.hook_t)*9.81*Math.tan(o.angle_deg*Math.PI/180);
+  return {sideForce_kN:F,sideMoment_kNm:F*o.radius_m}; }
+function slewEquivalent(o){ var fs=o.fs||1.45;
+  return {FaPrime_kN:(o.vertical_kN+5.046*(o.radial_kN||0))*fs,MPrime_kNm:o.overturn_kNm*fs,fs:fs}; }
+function pin(o){ var A=Math.PI*o.d_mm*o.d_mm/4;
+  return {shear_MPa:o.load_kN*1000/(o.shearPlanes*A),bearing_MPa:o.load_kN*1000/(o.d_mm*o.thickness_mm*o.plates)}; }
+function slider(o){ var F=o.moment_kNm/o.overlap_m; return {force_kN:F,pressure_MPa:F*1000/(o.length_mm*o.width_mm)}; }
+function fleetAngle(o){ return {angle_deg:Math.atan((o.drumWidth_mm/2)/o.distance_mm)*180/Math.PI}; }
+function testLoad(o){ var swl=o.swl_t; return {proof_t: swl<=20?1.25*swl:(swl<=50?swl+5:1.10*swl)}; }
+function plateBuckling(o){ var kc=7.59/(o.stressRatio+1.1);
+  var scr=kc*Math.PI*Math.PI*206000/(12*(1-0.3*0.3))*Math.pow(o.t_mm/o.b_mm,2);
+  return {kc:kc,sigmaCr_MPa:scr}; }
+return {offlead:offlead,slewEquivalent:slewEquivalent,pin:pin,slider:slider,fleetAngle:fleetAngle,testLoad:testLoad,plateBuckling:plateBuckling,boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeWall,cylinder:cylinder,knuckle:knuckle,telescopicCyl:telescopicCyl,stowed:stowed};
 });

@@ -66,6 +66,21 @@ function run(){
  var st=C.stowed({wind_ms:p.stowWind,C:1.6,area_m2:p.stowArea,cgHeight_m:8});
  typeHtml+='<tr><td>搁置状态风载（工况Ⅲ）</td><td>q='+fmt(st.q_Pa,0)+' Pa，F='+fmt(st.windForce_kN,0)+' kN，M='+fmt(st.moment_kNm,0)+' kN·m</td><td>基座/搁置支座校核输入</td></tr>';
  $('results').innerHTML=$('results').innerHTML.replace('</table>','') ; // noop safeguard
+ var off=C.offlead({phi:p.phi,swl_t:p.swl2,hook_t:p.hook,angle_deg:3,radius_m:p.r2});
+ var seq=C.slewEquivalent({vertical_kN:slew.vertical_kN,overturn_kNm:slew.overturn_kNm,fs:1.45});
+ var pinR=C.pin({load_kN:Tmax/2,d_mm:175,shearPlanes:2,thickness_mm:40,plates:2});
+ var sld=C.slider({moment_kNm:900,overlap_m:1.7,length_mm:200,width_mm:150});
+ var flt=C.fleetAngle({drumWidth_mm:600,distance_mm:6000});
+ var tst=[p.swl1,p.swl2,p.swl3].map(function(w){return fmt(C.testLoad({swl_t:w}).proof_t,2)+'t'}).join(' / ');
+ var pb=C.plateBuckling({stressRatio:1,t_mm:14,b_mm:450});
+ typeHtml+='<tr><td>偏摆侧向力（3°）/侧向弯矩</td><td>'+fmt(off.sideForce_kN,0)+' kN / '+fmt(off.sideMoment_kNm,0)+' kN·m</td><td>弱轴校核输入</td></tr>'
+ +'<tr><td>回转支承当量载荷 Fa′/M′（fs=1.45）</td><td>'+fmt(seq.FaPrime_kN,0)+' kN / '+fmt(seq.MPrime_kNm,0)+' kN·m</td><td>落厂家滚道+螺栓双曲线</td></tr>'
+ +'<tr><td>变幅销轴剪切/耳板挤压</td><td>'+fmt(pinR.shear_MPa,0)+' / '+fmt(pinR.bearing_MPa,0)+' MPa</td><td>Ø175 双剪</td></tr>'
+ +'<tr><td>伸缩滑块比压估算</td><td>'+fmt(sld.pressure_MPa,1)+' MPa</td><td>须厂家材料许用确认</td></tr>'
+ +'<tr><td>卷筒入绳偏角</td><td>'+fmt(flt.angle_deg,2)+'°</td><td class="'+(flt.angle_deg<=2?'ok':'bad')+'">'+(flt.angle_deg<=2?'通过':'偏大')+'</td></tr>'
+ +'<tr><td>翼缘板局部屈曲临界应力</td><td>'+fmt(pb.sigmaCr_MPa,0)+' MPa</td><td>与工作应力比较</td></tr>'
+ +'<tr><td>负荷试验载荷（三工况）</td><td>'+tst+'</td><td>SOLAS/MSC.1/Circ.1663 口径</td></tr>'
+ +'<tr><td>力矩限制器定值</td><td>90% 报警 / 105% 切断</td><td>与载荷表联动</td></tr>';
  $('results').insertAdjacentHTML('beforeend','<table style="margin-top:12px"><tr><th>机型专项计算（'+typeName+'）</th><th>结果</th><th>判定/说明</th></tr>'+typeHtml+'</table>');
  lastModel={project:'HGDSJ',craneType:p.type,craneTypeName:typeName,loadChart:cases.map(c=>({swl_t:c[0],radius_m:c[1]})),phi:p.phi,material:{grade:'AH36',fy_MPa:p.fy,allow_MPa:p.allow},
   boomSections:secs.map(s=>({name:s.name,height_mm:s.Z_mm*2,Ix_mm4:Math.round(s.Ix_mm4),W_mm3:Math.round(s.Ix_mm4/s.Z_mm)})),
