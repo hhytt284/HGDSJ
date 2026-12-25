@@ -539,6 +539,10 @@ function compute(pIn){
   var bvPhi=num(p.psiD,1.05)*num(p.psiH,1.10);
   var phi=Math.max(bvPhi,num(p.apiCv,1.33));
   var allow=num(p.fy,355)/(num(p.allowDiv,1.5)*num(p.allowFactor,1.022));
+  // 载荷组合分工况许用（BV η 与 CCS n 取严；LC1 与现行 allow 一致，搁置保留 LC1 口径不放宽）
+  var loadCaseList=C.loadCases({fy_MPa:num(p.fy,355),beta:num(p.allowFactor,1.022),
+    allowDiv:num(p.allowDiv,1.5)});
+  var allowByLc={};loadCaseList.forEach(function(x){allowByLc[x.id]=x.adoptedForCheck_MPa;});
   var hook=num(p.hook)+num(p.extraWeight);
   var rMax=Math.max.apply(null,chart.map(function(c){return c.radius_m}));
   // 各节臂截面（按总节数动态生成；翼缘加厚按 Ix 增量近似：伸一 6.5%/mm、伸二 7.5%/mm、其余 7%/mm，向内加厚外形不变）
@@ -839,6 +843,31 @@ function compute(pIn){
     allow_MPa:allow});
   var sigmaCaseIV=Math.max.apply(null,proofCase.map(function(r){return r.sigma_MPa}));
   var GRADE_FY={Q355:355,AH36:355,Q460:460,Q690:690};
+  // ---------- 基座/甲板接口载荷（船厂甲板加强校核用） ----------
+  var proofCases=chart.map(function(c,i){
+    var pt=proof[i];
+    return {label:'试验载荷 '+f(pt,2)+'t @ '+c.radius_m+'m',proof_t:pt,radius_m:c.radius_m,
+      Fz_kN:(num(p.craneMass)+pt+hook)*9.81,
+      overturn_kNm:(pt+hook)*9.81*c.radius_m+num(p.selfMoment)};
+  });
+  var proofCtrl=proofCases.slice().sort(function(a,b){return b.overturn_kNm-a.overturn_kNm})[0];
+  var deckIface=C.deckInterface({
+    working:{caseLabel:maxOverturn.swl_t+'t@'+maxOverturn.radius_m+'m',
+      Fz_kN:maxOverturn.vertical_kN,overturn_kNm:maxOverturn.overturn_kNm,
+      wind_kN:windWorkF,side_kN:maxOverturn.side_kN,
+      tiltHeel_kN:maxOverturn.vertical_kN*Math.sin(num(p.heel)*Math.PI/180),
+      tiltTrim_kN:maxOverturn.vertical_kN*Math.sin(num(p.trim)*Math.PI/180),
+      inertiaTangential_kN:slewF.Minertia_kNm/Math.max(num(p.cgRadius),0.5),
+      windHeight_m:num(p.towerL)/1000,Mz_kNm:slewF.Mresist_kNm,
+      brakeHold_kNm:slewF.Mwind_kNm+slewF.Mtilt_kNm},
+    test:{caseLabel:proofCtrl.label,Fz_kN:proofCtrl.Fz_kN,overturn_kNm:proofCtrl.overturn_kNm,
+      tiltHeel_kN:proofCtrl.Fz_kN*Math.sin(num(p.heel)*Math.PI/180),
+      tiltTrim_kN:proofCtrl.Fz_kN*Math.sin(num(p.trim)*Math.PI/180)},
+    stowed:{Fz_kN:stowF.Q_kN,
+      Fx_kN:Math.max(stowF.caseA.Fx_kN,stowF.caseB.Fy_kN),
+      Fy_kN:Math.max(stowF.caseA.Fy_kN,stowF.caseB.Fy_kN),
+      M_kNm:Math.max(stowF.caseA.M_kNm,stowF.caseB.M_kNm)}
+  });
   // Excel 活公式片段（占位符由 xlsx 生成器替换为参数表单元格）
   var XL_PHI='MAX({P:psiD}*{P:psiH},{P:apiCv})';
   var XL_HOOK='({P:hook}+{P:extraWeight})';
@@ -1108,12 +1137,15 @@ function compute(pIn){
   ch2.push(row('材料','牌号与屈服强度对照',p.material+' 名义 σs='+(GRADE_FY[p.material]||'—')+'MPa，填入 fy='+num(p.fy),
     f(num(p.fy),0),'MPa',GRADE_FY[p.material]===num(p.fy)?'满足':'不满足',
     GRADE_FY[p.material]===num(p.fy)));
-  ch2.push(row('载荷组合','工况Ⅰ 正常作业（控制截面）','动载 φ 口径，利用率 '+f(ctrl.maxUtil,2),
+  ch2.push(row('载荷组合','工况Ⅰ 正常作业（控制截面）','LC1 工作无风（BV Ia/Ib、CCS 工况1），动载 φ 口径，利用率 '+f(ctrl.maxUtil,2)
+    +'，许用 '+f(allowByLc.LC1,1)+'MPa（CCS n=1.5 与 BV η=0.67 取严）',
     f(ctrl.maxUtil*allow,0),'MPa',ctrl.maxUtil<=1?'满足':'不满足',ctrl.maxUtil<=1));
-  ch2.push(row('载荷组合','工况Ⅱ 动载+风载（控制截面）','σ=(M+风弯矩 '+f(windBoomM,0)+'kN·m)/W',
-    f(sigmaCaseII,0),'MPa',sigmaCaseII<=allow?'满足':'不满足',sigmaCaseII<=allow));
-  ch2.push(row('载荷组合','工况Ⅳ 静载试验（控制工况）','试验载荷（分档）静载逐截面取最大 σ',
-    f(sigmaCaseIV,0),'MPa',sigmaCaseIV<=allow?'满足':'不满足',sigmaCaseIV<=allow));
+  ch2.push(row('载荷组合','工况Ⅱ 动载+风载（控制截面）','LC2 工作有风（BV II+风、CCS 工况2）：σ=(M+风弯矩 '+f(windBoomM,0)
+    +'kN·m)/W，许用 '+f(allowByLc.LC2,1)+'MPa（CCS n=1.33 与 BV η=0.75 取严）',
+    f(sigmaCaseII,0),'MPa',sigmaCaseII<=allowByLc.LC2?'满足':'不满足',sigmaCaseII<=allowByLc.LC2));
+  ch2.push(row('载荷组合','工况Ⅳ 静载试验（控制工况）','LC4 试验/特殊（CCS 工况4、BV 异常载荷）：试验载荷（分档）静载逐截面取最大 σ，许用 '
+    +f(allowByLc.LC4,1)+'MPa（CCS n=1.15 与 BV η=0.90 取严）',
+    f(sigmaCaseIV,0),'MPa',sigmaCaseIV<=allowByLc.LC4?'满足':'不满足',sigmaCaseIV<=allowByLc.LC4));
   ch2.push(row('塔身','塔身截面几何','箱 '+num(p.towerB)+'×'+num(p.towerH)+'，A='+f(towerSec.A_mm2/100,0)+'cm²，W='
     +f(towerSec.Wmin_mm3/1e6,2)+'×10⁶mm³，r='+f(towerSec.r_mm,0)+'mm',
     f(towerSec.I_mm4/1e9,2),'1e9 mm⁴','模板截面',null));
@@ -1179,10 +1211,25 @@ function compute(pIn){
     {title:'3 搁置状态', rows:ch3}
   ];
   var allRows=ch1.concat(ch2).concat(ch3);
+  // 逐项标注所属载荷组合工况（LC1 工作无风/LC2 工作有风/LC3 搁置/LC4 试验特殊/LC5 专项）
+  allRows.forEach(function(r){
+    if(r.cat==='专项判定')r.lc='LC5';
+    else if(r.cat.indexOf('搁置')>=0)r.lc='LC3';
+    else if(r.item.indexOf('工况Ⅱ')>=0||r.item.indexOf('齿轮圆周力')>=0
+      ||r.item.indexOf('制动器')>=0)r.lc='LC2';
+    else if(r.item.indexOf('工况Ⅳ')>=0||r.item.indexOf('负荷试验')>=0)r.lc='LC4';
+    else r.lc='LC1';
+  });
   var passN=allRows.filter(function(r){return r.pass===true}).length;
   var failN=allRows.filter(function(r){return r.pass===false}).length;
+  var verdictByLc=loadCaseList.map(function(x){
+    var rows=allRows.filter(function(r){return r.lc===x.id&&r.pass!=null;});
+    return {id:x.id,name:x.name,pass:rows.filter(function(r){return r.pass===true}).length,
+      fail:rows.filter(function(r){return r.pass===false}).length};
+  });
 
   var appendix={
+    loadCases:loadCaseList,deckInterface:deckIface,verdictByLc:verdictByLc,
     loadRows:caseResults.map(function(c,ci){
       var cs=c.sections.filter(function(r){return r.name===c.ctrlSection})[0];
       var det=chartDetail[ci]||{};
@@ -1209,7 +1256,8 @@ function compute(pIn){
       ['1 环境 DAF αCZ','港区 Ch.2 Sec.2[3.3.1] αCZ=1；近海 Ch.3 Sec.1[2.3] 公式/[2.3.2] 图','3.3.3 近海 φh 公式','—','α上1.30/α下2.00/ΨCZ1.15（专项折减）','近海指导量级；α下2.00 为模板值，BV Ch.3 Sec.2[2.2] 要求按海况分析定'],
       ['1 倾斜/风速','Ch.2 Sec.2[3.2.1] 横倾5°纵倾2°；近海风 Ch.3 Sec.1[2.6.1] 作业25/搁置63 m/s','1.2.1(8) 横倾5°纵倾2°风速≤20m/s；3.2.12.1 q=0.613V² 作业20/放置55','—','横倾5/纵倾2，作业风20，搁置风55','倾斜一致；风速 =CCS，BV 近海更严（港区不适用）'],
       ['1/2 材料 AH36','Ch.2 Sec.1[2.2.1] AH36 fy355，[2.2.2] 板厚选级','3.2.24/6.2 轧制钢','第1篇第3章第3节 AH36 fy355 Rm490~630','AH36 fy355','一致；板厚>25 BV 选 DH、>40 EH，待按厚确认'],
-      ['1 许用应力','Ch.2 Sec.3[2.3.2] η0.67/0.75/0.90，基柱0.63；[2.3.3] Re=min(ReH,Rm/1.2)','3.2.16.1 [σ]=σs/(βn)，β表2.3.5，n=1.5/1.33/1.15/1.15；基座3.6.2.1 n=2.0/1.75/1.6','第1篇第3章第3节 fy/Rm','[σ]=231.6 全章统一','=CCS 工况1；严于 BV 一般截面(237.9)；宽于基柱专用许用(CCS173.7/BV223.7)，基柱σ低判定不变'],
+      ['1 许用应力','Ch.2 Sec.3[2.3.2] η0.67/0.75/0.90，基柱0.63；[2.3.3] Re=min(ReH,Rm/1.2)','3.2.16.1 [σ]=σs/(βn)，β表2.3.5，n=1.5/1.33/1.15/1.15；基座3.6.2.1 n=2.0/1.75/1.6','第1篇第3章第3节 fy/Rm','分工况取严：LC1 231.6/LC2 261.2/LC4 302.1（AH36 默认）','LC1=CCS 工况1 严于 BV(237.9)；基柱专用许用更严(CCS173.7/BV223.7)，基柱σ低判定不变'],
+      ['1.6 载荷组合工况','Ch.2 Sec.2[4.2] 工况Ia/Ib/II，[4.2.3] II+作业风；Sec.3[2.3.2] η 分组合','3.2.14 工况1无风/2有风/3放置/4特殊（含试验），3.2.16.1 表 n 分工况','—','LC1工作无风/LC2工作有风/LC3搁置/LC4试验特殊/LC5专项，逐项标注+附录分组','对应关系一致；LC3 判定保留 LC1 许用不放宽（口径不改），LC2/LC4 按本工况许用'],
       ['2 主要技术参数','Ch.2 Sec.2[1.1.3] 须明示 SWL/半径/倾斜/自重/速度/风速/DAF','3.2.1.2 性能明示','—','载荷表/速度/电制待确认','一致'],
       ['3 变幅力/臂架强度','Ch.2 Sec.2[4] 工况Ia/Ib/II；Sec.3[2.3.4/2.3.5] 衡准、[2.4] ω、[3.6] 臂架、[2.2.3] 防跳臂','3.2.14 工况1~4、3.2.16~3.2.21、附录1','第3篇第5/6章结构焊接','φ=1.33 包络，控制利用率见摘要','偏严于两规范港区值；BV ω 逐节放大未计入，送审对齐'],
       ['3 截面自动选型','Ch.2 Sec.3[3.6] 臂架、[2.5]+App.4 板屈曲','3.2.16 许用应力、3.2.20/3.2.21 局部稳定','第1篇第3章钢板','目标利用率≤'+num(p.secTargetUtil,0.85)+'，八边形箱形逐节搜索 b/h/tf/tw，屈曲临界≥fy，套叠留间隙','初步选型口径；侧向稳定/扭转/焊缝/疲劳未含，定版按图纸+FEA'],
@@ -1221,6 +1269,7 @@ function compute(pIn){
       ['7 变幅油缸/液压','Ch.2 Sec.7[3.1] 液压系统、[3.2] 液压缸','4.1 机械电气控制、1.3.6(7)(8) 液压图纸(2016)','第1篇第4章钢管、第3篇第9章压力管系焊接','工作压力≤设计压力，杆屈曲 SF 要求3.5','3.5 为工程口径非规范明文'],
       ['8/10 销轴/耳板','Ch.2 Sec.3[3.5] σAll=0.65Re、τAll=0.34Re；[3.4]+App.3 耳板','5.2 固定零部件、3.2.22 接头许用','第1篇第5章锻钢件','销剪/耳板挤压按模板许用','实际应力远低于 BV 许用判定不变；App.3 撕裂/Hertz 未算'],
       ['9 基柱/塔身','Ch.2 Sec.1[3.4] D/t、Sec.3[3.1] η0.63/替代0.60Re','3.6 基座、3.10 支撑结构','第3篇第6章海上设施焊接','筒体组合应力+壳屈曲','对最严 CCS 基座许用利用率低，判定不变'],
+      ['9.5 甲板接口载荷','Ch.2 Sec.3[3.1] 基柱、[3.2] 支承（接口反力供船体校核）','3.6 基座、3.10 支撑结构','第3篇第6章海上设施焊接','逐工况 Fz/Fx/Fy/Mx/My/Mz（θ0/90°），原点回转中心法兰面','未含船体运动加速度与疲劳谱，海况版/船厂另算；搁置口径差异同附录搁置行'],
       ['11 螺栓','Ch.2 Sec.3[3.3] 等级≥8.8、预紧70~90%屈服、扭矩 Cmin/max 公式','3.2.23 支承螺栓、3.2.22.2 螺栓许用','—','所选支承螺栓（默认48×M30），预紧比/扭矩见第11章','⚠ 预紧比与扭矩低于 BV 下限，须确认后调整（见待确认）'],
       ['附录 试验','Ch.5 Sec.1[11.3] SWL≤20t 1.25SWL、20~50 SWL+5、≥50 1.1SWL','7.4.2 表7.4.1.1 同分界（196kN/490kN）','—','1.25SWL（≤20t）','两规范一致'],
       ['附录 载人专项','Ch.3 Sec.3[3.1.1] ≤50%货SWL、[4.1.1] 绳SF=2×Sec.5、吊篮10:1','3.1.4 参照3.2/3.3/3.5+第4章','—','50%上限、绳SF MAX(2η,8)','现口径偏严于 BV 2η'],
@@ -1232,7 +1281,7 @@ function compute(pIn){
     pending:(function(){
       var list=[
         '电制确认（电压/频率，如 AC440V 60Hz 或 380V 50Hz）— 电机与泵站选型',
-        '安装船型与基座接口尺寸、甲板承重与船体加强',
+        '安装船型与基座接口尺寸、甲板承重与船体加强（接口载荷见第9.5节，船厂按 Fz/Fx/Fy/Mx/My/Mz 校核甲板加强，未含船体运动加速度与疲劳谱）',
         '各节臂/塔身/主臂截面尺寸按原图纸复核（Ix/Z/箱型尺寸为模板校准值，非图纸值）',
         '回转支承订货确认：所选型号滚道/螺栓承载曲线与齿轮热处理（调质/正火）须厂家按样本复核（现为公开标准尺寸+线性包络近似选型）',
         '规范版本确认：BV NR526 证书版次（现按 R05 2026-01 对应）、CCS 是否双证（起重设备2007+2016变更/材料与焊接2025）、API Spec 2C 持证版与 Cv 取值（现填 Cv='+num(p.apiCv)+'）',
@@ -1270,7 +1319,7 @@ function compute(pIn){
     if(!src)return null;
     var r={no:no,cat:src.cat,item:src.item,formula:src.formula,result:src.result,
       unit:src.unit,pass:src.pass,key:!!(opts&&opts.key),
-      verdict:src.pass===true?'安全':(src.pass===false?'不安全':src.verdict)};
+      verdict:src.pass===true?'安全':(src.pass===false?'不安全':src.verdict),lc:src.lc||null};
     if(src.xlF)r.xlF=src.xlF;
     if(src.xlVerdictF)r.xlVerdictF=src.xlVerdictF;
     if(src.resultNum!=null)r.resultNum=src.resultNum;
@@ -1344,7 +1393,23 @@ function compute(pIn){
       P('1.5.2','专项判定','载人总重上限'),
       P('1.5.3','专项判定','载人绳安全系数'),
       P('1.5.4','专项判定','恒张力功率初筛')
-    ])
+    ]),
+    H('1.6','载荷组合工况与分工况许用应力'),
+    NOTE('工况划分：BV NR526 Ch.2 Sec.2[4.2] 工况 Ia/Ib/II（II 另加作业风，[4.2.3]）与 CCS 3.2.14 '
+      +'工况1 无风/2 有风/3 放置/4 特殊（含试验负荷）对应为 LC1 工作无风/LC2 工作有风/LC3 搁置/'
+      +'LC4 试验特殊，载人/水下/恒张力专项为 LC5。许用应力分工况取严：CCS [σ]=σs/(β·n)'
+      +'（3.2.16.1，n=1.5/1.33/1.15/1.15）与 BV η·Re（Ch.2 Sec.3[2.3.2]，η=0.67/0.75/0.90，'
+      +'Re=min(σs,Rm/1.2)，Rm 未填取 σs）。LC1 采用许用与原全章许用一致，臂架/塔身/基柱等'
+      +'工作校核按 LC1；LC2 动载+风载、LC4 静载试验按本工况许用判定；LC3 搁置判定保留 LC1 '
+      +'许用不放宽（搁置口径不改，与 CCS 3.2.11.1 放置组合差异见附录C-2 标注）。'
+      +'各判定行项目后标注所属工况，附录B 按工况分组汇总。'),
+    RB(loadCaseList.map(function(x,i){
+      return irow('1.6.'+(i+1),x.id+' '+x.name+'许用应力',
+        'BV '+x.bvCase+'；CCS '+x.ccsCase+'；'+x.loads
+        +(x.ccsN!=null?('；CCS n='+x.ccsN+' 许用 '+f(x.allowCCS_MPa,1)
+          +'MPa，BV η='+x.bvEta+' 许用 '+f(x.allowBV_MPa,1)+'MPa，取严'):'；专项限值判定'),
+        x.allow_MPa!=null?f(x.allow_MPa,1):'—','MPa',x.id==='LC1');
+    }))
   ]);
   // ----- 2 主要技术参数 -----
   var ch2blocks=[RB(chart.map(function(c,i){
@@ -1691,7 +1756,39 @@ function compute(pIn){
       P('9.4.1','塔身','塔身截面几何'),
       P('9.4.2','塔身','塔身组合应力 σcp',{key:true}),
       P('9.4.3','塔身','塔身整体屈曲')
-    ])
+    ]),
+    H('9.5','基座/甲板接口载荷（供船厂甲板加强校核）'),
+    NOTE('坐标系：原点在回转中心基座底法兰面，Z 向上；回转方位角 θ=0° 臂架沿 +X，θ=90° 沿 +Y。'
+      +'逐工况给垂向力 Fz、水平剪力 Fx/Fy、倾覆力矩 Mx/My、扭矩 Mz（θ0/θ90 两向，'
+      +'其余方位角按分量旋转合成，Mx/My 包络取大值）。工作工况含自重、设计载荷（动载 φ 包络）、'
+      +'风/倾斜/偏摆/回转惯性分量；试验为试验载荷静载+自重、无风不回转；搁置为工况Ⅲ现口径'
+      +'（与 CCS 3.2.11.1 放置组合差异见标注）。未含船体运动加速度（海况版另算）与疲劳谱，'
+      +'甲板加强与基座焊缝由船厂/送审按本表复核。'),
+    FIG('interfaceCoord','图 9-2 甲板接口坐标系与载荷方向（θ=0°/90°）',{}),
+    RB(deckIface.reduce(function(rows,x,i){
+      var no='9.5.'+(i+1);
+      var r1=irow(no,x.id+' '+x.name+' Fz / Fx / Fy',
+        'Fz 垂向力；Fx/Fy 水平剪力（θ0° / θ90°）；'+x.note,
+        f(x.Fz_kN,0)+' / '+f(x.Fx0_kN,0)+'·'+f(x.Fx90_kN,0)
+        +' / '+f(x.Fy0_kN,0)+'·'+f(x.Fy90_kN,0),'kN',x.id==='LC2');
+      var r2=irow(no+'b',x.id+' Mx / My / Mz',
+        'Mx/My 倾覆力矩（θ0° / θ90°）；Mz 扭矩（回转阻力/锁定）',
+        f(x.Mx0_kNm,0)+'·'+f(x.Mx90_kNm,0)+' / '+f(x.My0_kNm,0)+'·'+f(x.My90_kNm,0)
+        +' / '+f(x.Mz_kNm,0),'kN·m',x.id==='LC2');
+      if(x.id==='LC2'){
+        r1.xlF=xlVertical(overturnIdx);r1.resultNum=x.Fz_kN;r1.fmt='n0';
+        r2.xlF=xlOverturn(overturnIdx);r2.resultNum=x.My0_kNm;r2.fmt='n0';
+      }
+      if(x.id==='LC4'){
+        r1.xlF='{P:ifaceTestFzGen}';r1.resultNum=x.Fz_kN;r1.fmt='n0';
+        r2.xlF='{P:ifaceTestMGen}';r2.resultNum=x.My0_kNm;r2.fmt='n0';
+      }
+      if(x.id==='LC3'){
+        r1.xlF='{P:ifaceStowFzGen}';r1.resultNum=x.Fz_kN;r1.fmt='n0';
+        r2.xlF='{P:ifaceStowMGen}';r2.resultNum=x.Mx0_kNm;r2.fmt='n0';
+      }
+      return rows.concat([r1,r2]);
+    },[]))
   ]);
   // ----- 10 耳板与销轴 -----
   chapter('10','耳板与销轴','10耳板与销轴',[
@@ -1813,6 +1910,19 @@ function compute(pIn){
         :{model:null,gearType:p.slewGearType||'013',selectionMode:p.slewBearingMode||'auto',
           note:'样本库无满足型号，需厂家定制/三排滚柱'}},
     hydraulics:{designPressure_MPa:num(p.designPressure)},
+    loadCases:loadCaseList.map(function(x){return {id:x.id,name:x.name,bvCase:x.bvCase,
+      ccsCase:x.ccsCase,ccsN:x.ccsN,bvEta:x.bvEta,
+      allow_MPa:x.allow_MPa==null?null:+f(x.allow_MPa,1),
+      adoptedForCheck_MPa:x.adoptedForCheck_MPa==null?null:+f(x.adoptedForCheck_MPa,1),
+      loads:x.loads};}),
+    deckInterface:{coordinate:'原点在回转中心基座底法兰面，Z向上；θ=0°臂架沿+X，θ=90°沿+Y；Mx/My包络取大值',
+      rows:deckIface.map(function(x){return {id:x.id,name:x.name,
+        Fz_kN:+f(x.Fz_kN,1),Fx0_kN:+f(x.Fx0_kN,1),Fy0_kN:+f(x.Fy0_kN,1),
+        Fx90_kN:+f(x.Fx90_kN,1),Fy90_kN:+f(x.Fy90_kN,1),
+        Mx0_kNm:+f(x.Mx0_kNm,1),My0_kNm:+f(x.My0_kNm,1),
+        Mx90_kNm:+f(x.Mx90_kNm,1),My90_kNm:+f(x.My90_kNm,1),Mz_kNm:+f(x.Mz_kNm,1),
+        note:x.note};}),
+      note:'供船厂甲板加强校核；未含船体运动加速度（海况版另算）与疲劳谱'},
     summary:{controlCase:ctrl.swl_t+'t@'+ctrl.radius_m+'m',maxUtil:+f(ctrl.maxUtil,3),
       ropeSF:+f(rope.safety,2),luffingTmax_kN:Math.round(luffThrust),
       overturn_kNm:Math.round(maxOverturn.overturn_kNm),pass:passN,fail:failN}
@@ -1824,7 +1934,8 @@ function compute(pIn){
     kn:kn,tele:tele,stowed:st,luffThrust:luffThrust,bookChapters:bookChapters,bookUnused:bookUnused,bookVerdictRows:bookVerdictRows,secGeom:secGeom,daf:dafR,chartDetail:chartDetail,
     hoist:hoistR,cylFull:cylF,slewFull:slewF,powerPump:pp,stowedFull:stowF,
     personnel:pers,constantTension:ct,towerSec:towerSec,boomSec:boomSec,luffCtrlIdx:luffCtrlIdx,stowSupport:stowSup,
-    slewBearing:slewSel,eff:eff,seq:seq,sectionSelection:secSelInfo,effBoom:effBoom};
+    slewBearing:slewSel,eff:eff,seq:seq,sectionSelection:secSelInfo,effBoom:effBoom,
+    loadCases:loadCaseList,deckInterface:deckIface,verdictByLc:verdictByLc};
 }
 
 // ---------- Excel（SpreadsheetML，无外部库） ----------
@@ -1898,8 +2009,21 @@ function buildExcel(p,res,dateStr){
       xlCell(Math.round(r.overturn)),xlCell(Math.round(r.bolt)),
       xlCell(r.pass?'安全':'不安全',r.pass?'ok':'fail')]));
   });
-  ap.push(xlRow([xlCell('附录B 校核结论汇总','title')]),
-    xlRow([xlCell('安全项数'),xlCell(res.passN),xlCell('不安全项数'),xlCell(res.failN)]),
+  ap.push(xlRow([xlCell('附录B 校核结论汇总（按载荷组合工况分组）','title')]),
+    xlRow([xlCell('工况','hdr'),xlCell('安全项数','hdr'),xlCell('不安全项数','hdr')]));
+  (res.appendix.verdictByLc||[]).forEach(function(g){
+    ap.push(xlRow([xlCell(g.id+' '+g.name),xlCell(g.pass),xlCell(g.fail)]));});
+  ap.push(xlRow([xlCell('甲板接口载荷（第9.5节，原点回转中心法兰面，θ0/90°）','title')]),
+    xlRow([xlCell('工况','hdr'),xlCell('Fz kN','hdr'),xlCell('Fx θ0/θ90 kN','hdr'),
+      xlCell('Fy θ0/θ90 kN','hdr'),xlCell('Mx θ0/θ90 kN·m','hdr'),xlCell('My θ0/θ90 kN·m','hdr'),xlCell('Mz kN·m','hdr')]));
+  (res.appendix.deckInterface||[]).forEach(function(x){
+    ap.push(xlRow([xlCell(x.id+' '+x.name),xlCell(Math.round(x.Fz_kN)),
+      xlCell(Math.round(x.Fx0_kN)+'/'+Math.round(x.Fx90_kN)),
+      xlCell(Math.round(x.Fy0_kN)+'/'+Math.round(x.Fy90_kN)),
+      xlCell(Math.round(x.Mx0_kNm)+'/'+Math.round(x.Mx90_kNm)),
+      xlCell(Math.round(x.My0_kNm)+'/'+Math.round(x.My90_kNm)),
+      xlCell(Math.round(x.Mz_kNm))]));});
+  ap.push(xlRow([xlCell('安全项数'),xlCell(res.passN),xlCell('不安全项数'),xlCell(res.failN)]),
     xlRow([xlCell('附录C 规范出处（只引条款号）','title')]),
     xlRow([xlCell('规范','hdr'),xlCell('名称','hdr'),xlCell('本计算书用途','hdr')]));
   res.appendix.norms.forEach(function(n){ ap.push(xlRow([xlCell(n[0]),xlCell(n[1]),xlCell(n[2])])); });
@@ -2019,6 +2143,16 @@ function buildXlsxBook(p,res,dateStr){
         note:res.sectionSelection.result.failures.map(function(fl){
           return fl.name+fl.constraint+'：'+fl.suggestion;}).join('；'),gen:true});
   }
+  var ifaceById={};(res.deckInterface||[]).forEach(function(x){ifaceById[x.id]=x;});
+  params.push({key:'ifaceTestFzGen',label:'接口试验工况 Fz 生成值 [ifaceTestFzGen]',
+    value:ifaceById.LC4?+ifaceById.LC4.Fz_kN.toFixed(1):0,unit:'kN',
+    note:'第9.5节活公式引用，改载荷表回网页重生成',gen:true});
+  params.push({key:'ifaceTestMGen',label:'接口试验工况倾覆力矩生成值 [ifaceTestMGen]',
+    value:ifaceById.LC4?+ifaceById.LC4.My0_kNm.toFixed(1):0,unit:'kN·m',note:'生成值',gen:true});
+  params.push({key:'ifaceStowFzGen',label:'接口搁置工况 Fz 生成值 [ifaceStowFzGen]',
+    value:ifaceById.LC3?+ifaceById.LC3.Fz_kN.toFixed(1):0,unit:'kN',note:'生成值',gen:true});
+  params.push({key:'ifaceStowMGen',label:'接口搁置工况倾覆力矩生成值 [ifaceStowMGen]',
+    value:ifaceById.LC3?+ifaceById.LC3.Mx0_kNm.toFixed(1):0,unit:'kN·m',note:'生成值',gen:true});
   params.push({key:'rMaxGen',label:'载荷表最大半径 [rMaxGen]',
     value:Math.max.apply(null,res.chart.map(function(c){return c.radius_m})),
     unit:'m',note:'自重弯矩缩放用',gen:true});
@@ -2029,7 +2163,8 @@ function buildXlsxBook(p,res,dateStr){
         +'，利用率 '+f(res.ctrl.maxUtil,2)+'）',
       summaryText:res.passN+' 项安全 / '+res.failN+' 项不安全',passN:res.passN,failN:res.failN},
     params:params,chart:res.chart,chapters:res.chapters,bookChapters:res.bookChapters,
-    appendixRows:res.appendix.loadRows,norms:res.appendix.norms,normMap:res.appendix.normMap,pending:res.appendix.pending});
+    appendixRows:res.appendix.loadRows,norms:res.appendix.norms,normMap:res.appendix.normMap,pending:res.appendix.pending,
+    verdictByLc:res.appendix.verdictByLc,deckInterface:res.appendix.deckInterface,loadCases:res.appendix.loadCases});
 }
 
 // ---------- Node 导出（自检用） ----------
@@ -2161,6 +2296,7 @@ function renderSummary(p,res){
     +metric('最大利用率（'+res.ctrl.ctrlSection+'）',f(res.ctrl.maxUtil,2),res.ctrl.maxUtil>1)
     +metric('变幅缸最大推力'+(num(p.luffManualT)>0?'（手动覆盖）':''),f(res.luffThrust,0)+' kN')
     +metric('最大倾覆力矩',f(res.maxOverturn.overturn_kNm,0)+' kN·m')
+    +metric('甲板接口倾覆力矩（LC2 My）',f(res.deckInterface[1].My0_kNm,0)+' kN·m')
     +metric('回转支承选型',res.slewBearing.selected?res.slewBearing.selected.bearing.model:'无满足型号',
       !res.slewBearing.selected||!res.slewBearing.selected.pass)
     +metric('臂架截面选型'+(res.sectionSelection.applied?'（已同步计算）':'（预览）'),
@@ -2413,6 +2549,22 @@ function figLuffGeoSvg(p,res){
 }
 function figSimpleSvg(p,res,kind){
   var g='#166534',ink='#44564c';
+  if(kind==='interfaceCoord')return svgWrap(
+    '<circle cx="300" cy="150" r="85" fill="#eef3f0" stroke="#22302a" stroke-width="3"/>'
+    +'<circle cx="300" cy="150" r="62" fill="#fff" stroke="#44564c" stroke-dasharray="5 4"/>'
+    +'<line x1="300" y1="150" x2="470" y2="150" stroke="#b3261e" stroke-width="3"/>'
+    +'<polygon points="470,142 470,158 492,150" fill="#b3261e"/>'
+    +'<line x1="300" y1="150" x2="300" y2="30" stroke="#1d4ed8" stroke-width="3"/>'
+    +'<polygon points="292,30 308,30 300,10" fill="#1d4ed8"/>'
+    +'<text x="500" y="146" font-size="15" fill="#b3261e" font-weight="600">+X 臂架 θ=0°</text>'
+    +'<text x="500" y="170" font-size="13" fill="'+ink+'">My='+f(res.deckInterface[1].My0_kNm,0)+' kN·m · Fx='+f(res.deckInterface[1].Fx0_kN,0)+' kN</text>'
+    +'<text x="318" y="40" font-size="15" fill="#1d4ed8" font-weight="600">+Y 臂架 θ=90°</text>'
+    +'<text x="318" y="64" font-size="13" fill="'+ink+'">Mx='+f(res.deckInterface[1].Mx90_kNm,0)+' kN·m</text>'
+    +'<circle cx="300" cy="150" r="7" fill="#111827"/>'
+    +'<text x="150" y="275" font-size="13" fill="'+ink+'">原点：回转中心法兰面 · Z 向上（Fz='
+    +f(res.deckInterface[1].Fz_kN,0)+' kN 向下作用于甲板）· Mz='+f(res.deckInterface[1].Mz_kNm,0)+' kN·m</text>'
+    +'<text x="560" y="110" font-size="13" fill="'+ink+'">基座 Ø'+num(p.pedestalDia)+' · 支承滚道 Ø'+res.eff.raceDia+'</text>',
+    '甲板接口坐标系');
   if(kind==='cylForce')return svgWrap(
     '<rect x="140" y="110" width="360" height="80" rx="10" fill="#e3efe6" stroke="'+g+'" stroke-width="3"/>'
     +'<rect x="500" y="138" width="240" height="24" fill="#b9c8be" stroke="'+ink+'"/>'
@@ -2588,7 +2740,11 @@ function renderBook(p,res){
         +f(r.personnelLimit_t,2)+'</td><td class="c-verd '+(r.pass?'ok':'bad')+'">'
         +(r.pass?'安全':'不安全')+'</td></tr>';
     }).join('')+'</table>'
-    +'<h4 class="sec-title">附录B　校核结论汇总</h4>'
+    +'<h4 class="sec-title">附录B　校核结论汇总（按载荷组合工况分组）</h4>'
+    +'<table class="booktable"><tr><th>工况</th><th>安全项数</th><th>不安全项数</th></tr>'
+    +(res.appendix.verdictByLc||[]).map(function(g){
+      return '<tr><td>'+esc(g.id+' '+g.name)+'</td><td class="rescell">'+g.pass
+        +'</td><td class="rescell">'+g.fail+'</td></tr>';}).join('')+'</table>'
     +'<table class="booktable"><tr><th>安全项数</th><th>不安全项数</th><th>总判定</th></tr>'
     +'<tr><td class="rescell">'+res.passN+'</td><td class="rescell">'+res.failN
     +'</td><td class="c-verd '+(res.failN?'bad':'ok')+'">'

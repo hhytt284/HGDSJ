@@ -217,7 +217,7 @@ function buildXlsx(book){
     if(rw.xlVerdictF)verdictCell={v:rw.verdict,s:rw.pass===false?ST.fail:ST.ok,
       f:subst(verdictFormula(rw.xlVerdictF),resultRef)};
     else verdictCell={v:rw.verdict,s:rw.pass===false?ST.fail:(rw.pass===true?ST.ok:ST.normal)};
-    return [{v:rw.no||'',s:ST.normal},{v:rw.item,s:ST.normal},{v:rw.formula,s:ST.wrap},
+    return [{v:rw.no||'',s:ST.normal},{v:rw.item+(rw.lc?' ['+rw.lc+']':''),s:ST.normal},{v:rw.formula,s:ST.wrap},
       resultCell,{v:rw.unit,s:ST.normal},verdictCell];
   }
   var HDR=['编号','项目','符号或公式','数值','单位','结论'].map(function(h){return{v:h,s:ST.hdr};});
@@ -274,7 +274,7 @@ function buildXlsx(book){
     [{v:'免责声明',s:ST.label},{v:'初步核算辅助，不替代有限元分析、详细图纸、持证工程师校核与船级社送审。规范只引条款号，模板默认值须按图纸与厂家资料核对。',s:ST.wrap}]
   ];
   // ---- 目录（超链接跳工作表）----
-  var tocNames=['封面','参数表'].concat(chapterSheets.map(function(s){return s.name})).concat(['附录','规范对应']);
+  var tocNames=['封面','参数表'].concat(chapterSheets.map(function(s){return s.name})).concat(['接口载荷','附录','规范对应']);
   var tocRows=[[{v:'目录（点击跳转工作表）',s:ST.title}]],tocLinks=[];
   tocNames.forEach(function(n,i){
     tocRows.push([{v:(i+1)+'. '+n,s:ST.link}]);
@@ -292,19 +292,51 @@ function buildXlsx(book){
       rw.xlUtilF?{v:rw.pass?'安全':'不安全',s:rw.pass?ST.ok:ST.fail,
         f:'IF(C'+(r+1)+'<=1,"安全","不安全")'}:{v:rw.pass?'安全':'不安全',s:rw.pass?ST.ok:ST.fail}]);
   });
-  apRows.push([{v:'附录B 校核结论汇总',s:ST.title}],
-    [{v:'安全项数',s:ST.label},{v:meta.passN,s:ST.n0},{v:'不安全项数',s:ST.label},{v:meta.failN,s:ST.n0}],
+  apRows.push([{v:'附录B 校核结论汇总（按载荷组合工况分组）',s:ST.title}],
+    ['工况','安全项数','不安全项数'].map(function(h){return{v:h,s:ST.hdr};}));
+  (book.verdictByLc||[]).forEach(function(g){
+    apRows.push([{v:g.id+' '+g.name,s:ST.normal},{v:g.pass,s:ST.n0},{v:g.fail,s:ST.n0}]);});
+  apRows.push([{v:'安全项数',s:ST.label},{v:meta.passN,s:ST.n0},{v:'不安全项数',s:ST.label},{v:meta.failN,s:ST.n0}],
     [{v:'附录C 规范出处（只引条款号）',s:ST.title}],
     ['规范','名称','本计算书用途'].map(function(h){return{v:h,s:ST.hdr};}));
   book.norms.forEach(function(n){apRows.push([{v:n[0],s:ST.normal},{v:n[1],s:ST.wrap},{v:n[2],s:ST.wrap}]);});
   apRows.push([{v:'附录D 厂家确认 / 待确认清单（按当前输入与开关自动生成）',s:ST.title}]);
   book.pending.forEach(function(t,i){apRows.push([{v:i+1,s:ST.n0},{v:t,s:ST.wrap}]);});
 
+  // ---- 甲板接口载荷 sheet（活公式引用参数表/载荷表） ----
+  var ifaceRows=[[{v:'基座/甲板接口载荷（供船厂甲板加强校核）',s:ST.title}],
+    [{v:'坐标系：原点在回转中心基座底法兰面，Z 向上；θ=0° 臂架沿 +X，θ=90° 沿 +Y。未含船体运动加速度（海况版另算）与疲劳谱。',s:ST.wrap}],
+    ['工况','Fz (kN)','Fx θ0/θ90 (kN)','Fy θ0/θ90 (kN)','Mx θ0/θ90 (kN·m)','My θ0/θ90 (kN·m)','Mz (kN·m)','说明']
+      .map(function(h){return{v:h,s:ST.hdr};})];
+  (book.deckInterface||[]).forEach(function(x){
+    var r=ifaceRows.length;
+    var fzCell={v:Math.round(x.Fz_kN),s:ST.n0};
+    var myCell={v:Math.round(x.My0_kNm),s:ST.n0};
+    // LC2 Fz/My 活公式在第9章 9.5 节（引用倾覆/垂向活公式）；本表试验/搁置引用参数表生成值
+    if(x.id==='LC4'){fzCell.f=subst('{P:ifaceTestFzGen}','B'+(r+1));myCell.f=subst('{P:ifaceTestMGen}','F'+(r+1));}
+    if(x.id==='LC3'){fzCell.f=subst('{P:ifaceStowFzGen}','B'+(r+1));myCell.f=subst('{P:ifaceStowMGen}','F'+(r+1));}
+    ifaceRows.push([{v:x.id+' '+x.name,s:ST.normal},fzCell,
+      {v:Math.round(x.Fx0_kN)+'/'+Math.round(x.Fx90_kN),s:ST.normal},
+      {v:Math.round(x.Fy0_kN)+'/'+Math.round(x.Fy90_kN),s:ST.normal},
+      {v:Math.round(x.Mx0_kNm)+'/'+Math.round(x.Mx90_kNm),s:ST.normal},
+      myCell,{v:Math.round(x.Mz_kNm),s:ST.n0},{v:x.note,s:ST.wrap}]);
+  });
+  ifaceRows.push([{v:'载荷组合工况与分工况许用（BV η 与 CCS n 取严，搁置判定保留 LC1 许用）',s:ST.title}],
+    ['工况','BV 工况','CCS 工况','CCS n','BV η','采用许用 (MPa)','判定采用 (MPa)','载荷组合']
+      .map(function(h){return{v:h,s:ST.hdr};}));
+  (book.loadCases||[]).forEach(function(x){
+    ifaceRows.push([{v:x.id+' '+x.name,s:ST.normal},{v:x.bvCase,s:ST.wrap},{v:x.ccsCase,s:ST.normal},
+      {v:x.ccsN==null?'—':x.ccsN,s:ST.normal},{v:x.bvEta==null?'—':x.bvEta,s:ST.normal},
+      {v:x.allow_MPa==null?'—':Math.round(x.allow_MPa*10)/10,s:ST.normal},
+      {v:x.adoptedForCheck_MPa==null?'—':Math.round(x.adoptedForCheck_MPa*10)/10,s:ST.normal},
+      {v:x.loads,s:ST.wrap}]);
+  });
   var sheets=[
     {name:'封面',rows:coverRows,widths:[18,44,18,30],orientation:'portrait'},
     {name:'目录',rows:tocRows,widths:[40],hyperlinks:tocLinks,orientation:'portrait'},
     {name:'参数表',rows:paramRows,widths:[38,30,14,52],freeze:1,validations:validations,orientation:'portrait'}
   ].concat(chapterSheets).concat([
+    {name:'接口载荷',rows:ifaceRows,widths:[34,14,18,18,20,20,14,52],freeze:3,orientation:'landscape'},
     {name:'附录',rows:apRows,widths:[20,18,16,18,16,16],freeze:2,condVerdictCol:5,orientation:'landscape'},
     {name:'规范对应',rows:[[{v:'逐章规范对应表（只引条款号与系数，条文以持证版原文为准）',s:ST.title}],
       ['章/校核项','BV NR526 R05 2026-01','CCS 起重设备2007(+2016)','CCS 材料与焊接2025','采用值','一致性']

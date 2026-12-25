@@ -392,6 +392,72 @@ function selectBoomSections(o){
 }
 
 
+// ---------- 载荷组合分工况许用（BV NR526 Ch.2 Sec.2[4]/Sec.3[2.3.2] 与 CCS 3.2.14/3.2.16.1 对应） ----------
+// LC1 工作无风：BV Ia/Ib、CCS 工况1，n=1.5、η=0.67；LC2 工作有风：BV II+风、CCS 工况2，n=1.33、η=0.75；
+// LC3 搁置：CCS 工况3、BV 异常载荷，n=1.15、η=0.90（判定保留 LC1 许用不改口径，见 adoptedForCheck）；
+// LC4 试验/特殊：CCS 工况4（含试验负荷）、BV 异常载荷，n=1.15、η=0.90；LC5 专项（载人/水下/恒张力开关）。
+// CCS 许用 fy/(β·n)，n 按用户 allowDiv（LC1 基准）等比缩放；BV 许用 η·Re，Re=min(fy,Rm/1.2)，Rm 未填取 fy。
+// 采用许用取两规范严者。只引条款号与系数。
+function loadCases(o){
+  var fy=o.fy_MPa,beta=o.beta||1.022,div=o.allowDiv||1.5;
+  var Re=o.rm_MPa?Math.min(fy,o.rm_MPa/1.2):fy;
+  var defs=[
+    {id:'LC1',name:'工作无风',bvCase:'Ia/Ib ψ0(SZ±SX)',ccsCase:'工况1',ccsN:1.5,bvEta:0.67,
+     loads:'自重+(起升载荷+倾斜水平分力)φh+回转水平力+自重倾斜分量，合成×φd；动载 φ 取包络'},
+    {id:'LC2',name:'工作有风',bvCase:'II ψ0(SZ+SY)+作业风',ccsCase:'工况2',ccsN:1.33,bvEta:0.75,
+     loads:'LC1 组合+最不利作业风载荷'},
+    {id:'LC3',name:'搁置',bvCase:'异常载荷（搁置风/系固）',ccsCase:'工况3',ccsN:1.15,bvEta:0.90,
+     loads:'倾斜+船体运动力+搁置风（现模板加速度偏小，与 CCS 3.2.11.1 差异已标注，判定口径不改）'},
+    {id:'LC4',name:'试验/特殊',bvCase:'异常载荷/试验',ccsCase:'工况4',ccsN:1.15,bvEta:0.90,
+     loads:'试验负荷（分档 1.25SWL/SWL+5/1.1SWL）静载；碰撞/绳破断等特殊载荷未逐项算'},
+    {id:'LC5',name:'专项',bvCase:'Ch.3 近海/水下/载人',ccsCase:'3.3/3.4/载人参照',ccsN:null,bvEta:null,
+     loads:'载人≤50%SWL、水下 K 折减、恒张力功率（勾选开关后判定）'}
+  ];
+  var lc1Allow=Math.min(fy/(beta*div),0.67*Re);
+  return defs.map(function(d){
+    if(d.ccsN==null)return {id:d.id,name:d.name,bvCase:d.bvCase,ccsCase:d.ccsCase,ccsN:null,
+      bvEta:null,allowCCS_MPa:null,allowBV_MPa:null,allow_MPa:null,adoptedForCheck_MPa:null,loads:d.loads};
+    var n=div*d.ccsN/1.5;
+    var aCCS=fy/(beta*n),aBV=d.bvEta*Re,a=Math.min(aCCS,aBV);
+    return {id:d.id,name:d.name,bvCase:d.bvCase,ccsCase:d.ccsCase,ccsN:d.ccsN,bvEta:d.bvEta,
+      allowCCS_MPa:aCCS,allowBV_MPa:aBV,allow_MPa:a,
+      // 搁置判定保留现行 LC1 许用（严于 LC3 许用），不因分工况放宽；其余工况用本工况采用许用
+      adoptedForCheck_MPa:d.id==='LC3'?lc1Allow:a,loads:d.loads};
+  });
+}
+
+// ---------- 基座/甲板接口载荷（坐标：原点在回转中心法兰面，Z 向上，θ=0 臂架沿 +X，θ=90° 沿 +Y） ----------
+// 输入各工况分量（kN/kN·m），输出逐工况 Fz/Fx/Fy（θ0/θ90）/Mx/My（θ0/θ90）/Mz。
+// 工作工况：Fx(θ0)=纵倾分量+风力（风在臂架平面最不利），Fy(θ0)=横倾分量+偏摆侧向力+回转惯性切向力；
+// θ90 时横/纵倾互换、侧向与惯性转到 X 向。My(θ0)=倾覆力矩，Mx(θ0)=侧向风弯矩（风力×风载作用高，模板）；
+// θ90 时 Mx/My 互换。Mz=回转峰值阻力矩（制动保持扭矩另注）。试验不回转 Mz=0；搁置回转锁定 Mz=0，
+// 风向任意 Mx/My 取包络同值。未含船体运动加速度（海况版另算）与疲劳谱。
+function deckInterface(o){
+  var w=o.working,t=o.test,s=o.stowed;
+  var lat=w.tiltHeel_kN+w.side_kN+w.inertiaTangential_kN;
+  var lon=w.tiltTrim_kN+w.wind_kN;
+  var lonNoWind=w.tiltTrim_kN;
+  var mxLat=w.wind_kN*w.windHeight_m;
+  return [
+    {id:'LC1',name:'工作无风（控制工况 '+w.caseLabel+'）',Fz_kN:w.Fz_kN,
+     Fx0_kN:lonNoWind,Fy0_kN:lat,Fx90_kN:lat,Fy90_kN:lonNoWind,
+     Mx0_kNm:0,My0_kNm:w.overturn_kNm,Mx90_kNm:w.overturn_kNm,My90_kNm:0,Mz_kNm:w.Mz_kNm,
+     note:'倾覆含自重+风/倾斜/惯性力矩包络（otherMoment），无风剪力不含风力'},
+    {id:'LC2',name:'工作有风（控制工况 '+w.caseLabel+'）',Fz_kN:w.Fz_kN,
+     Fx0_kN:lon,Fy0_kN:lat,Fx90_kN:lat,Fy90_kN:lon,
+     Mx0_kNm:mxLat,My0_kNm:w.overturn_kNm,Mx90_kNm:w.overturn_kNm,My90_kNm:mxLat,Mz_kNm:w.Mz_kNm,
+     note:'Mz 为回转峰值阻力矩，制动保持扭矩 '+Math.round(w.brakeHold_kNm)+'kN·m'},
+    {id:'LC4',name:'试验（'+t.caseLabel+'）',Fz_kN:t.Fz_kN,
+     Fx0_kN:t.tiltTrim_kN,Fy0_kN:t.tiltHeel_kN,Fx90_kN:t.tiltHeel_kN,Fy90_kN:t.tiltTrim_kN,
+     Mx0_kNm:0,My0_kNm:t.overturn_kNm,Mx90_kNm:t.overturn_kNm,My90_kNm:0,Mz_kNm:0,
+     note:'试验载荷静载+自重倾覆，无风、试验不回转'},
+    {id:'LC3',name:'搁置（工况Ⅲ现口径）',Fz_kN:s.Fz_kN,
+     Fx0_kN:s.Fx_kN,Fy0_kN:s.Fy_kN,Fx90_kN:s.Fy_kN,Fy90_kN:s.Fx_kN,
+     Mx0_kNm:s.M_kNm,My0_kNm:s.M_kNm,Mx90_kNm:s.M_kNm,My90_kNm:s.M_kNm,Mz_kNm:0,
+     note:'Fx/Fy 取搁置 A/B 两向包络，风向任意 Mx/My 包络同值；回转锁定 Mz=0；加速度口径与 CCS 3.2.11.1 差异见标注'}
+  ];
+}
+
 return {G:G,boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeWall,
   cylinder:cylinder,knuckle:knuckle,telescopicCyl:telescopicCyl,stowed:stowed,
   offlead:offlead,slewEquivalent:slewEquivalent,pin:pin,slider:slider,
@@ -402,5 +468,6 @@ return {G:G,boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeW
   combinedStress:combinedStress,columnBuckling:columnBuckling,
   shellBuckling:shellBuckling,shaftCheck:shaftCheck,bearingStatic:bearingStatic,
   stowedFull:stowedFull,stowSupport:stowSupport,chartRows:chartRows,
-  octBoxSection:octBoxSection,plateCr:plateCr,selectBoomSections:selectBoomSections};
+  octBoxSection:octBoxSection,plateCr:plateCr,selectBoomSections:selectBoomSections,
+  loadCases:loadCases,deckInterface:deckInterface};
 });

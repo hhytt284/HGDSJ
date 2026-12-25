@@ -51,11 +51,11 @@ ok(bytes.length>20000,'xlsx size '+bytes.length);
 ok(bytes[0]===0x50&&bytes[1]===0x4B,'xlsx zip magic PK');
 var files=unzip(bytes);
 ['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/styles.xml',
- 'xl/worksheets/sheet1.xml','xl/worksheets/sheet15.xml','docProps/core.xml']
+ 'xl/worksheets/sheet1.xml','xl/worksheets/sheet17.xml','docProps/core.xml']
  .forEach(function(f){ok(!!files[f],'has '+f);});
 var wb=files['xl/workbook.xml'];
 ['封面','目录','参数表','1概述与参数','3臂架强度','4回转支承','5起升机构','6回转机构',
- '7变幅油缸','8钢丝绳与轴','9基柱与塔身','10耳板与销轴','11支承螺栓','12搁置状态','附录','规范对应']
+ '7变幅油缸','8钢丝绳与轴','9基柱与塔身','10耳板与销轴','11支承螺栓','12搁置状态','接口载荷','附录','规范对应']
  .forEach(function(name){ok(wb.indexOf('name="'+name+'"')>=0,'sheet '+name);});
 ok(wb.indexOf('fullCalcOnLoad="1"')>=0,'fullCalcOnLoad');
 ok(wb.indexOf('_xlnm.Print_Titles')>=0,'print titles defined');
@@ -64,8 +64,8 @@ ok(toc.indexOf('<hyperlink')>=0&&toc.indexOf("location=\"'参数表'!A1\"")>=0,'
 var param=files['xl/worksheets/sheet3.xml'];
 ok(param.indexOf('dataValidation')>=0,'param data validations');
 ok((param.match(/s="3"/g)||[]).length>50,'yellow input cells >50');
-var chSheets=[];for(var si=4;si<=15;si++)chSheets.push(files['xl/worksheets/sheet'+si+'.xml']);
-var ch1=chSheets[0],ch3=chSheets[1],ap=files['xl/worksheets/sheet15.xml'];
+var chSheets=[];for(var si=4;si<=14;si++)chSheets.push(files['xl/worksheets/sheet'+si+'.xml']);
+var ch1=chSheets[0],ch3=chSheets[1],ap=files['xl/worksheets/sheet16.xml'];
 chSheets.forEach(function(x,i){
   ok(!!x&&x.indexOf('conditionalFormatting')>=0,'sheet'+(i+4)+' conditional formatting');
   ok(x.indexOf('paperSize="9"')>=0,'sheet'+(i+4)+' A4');
@@ -176,6 +176,25 @@ ok(param.indexOf('secSelUtilGen0')>0,'xlsx selection util gen row');
 var ch3Xml=chSheets[1];
 ok(ch3Xml.indexOf('臂架截面自动选型')>0,'xlsx ch3 selection subsection');
 ok(normXml.indexOf('截面自动选型')>0,'xlsx normMap section selection row');
+
+// ---- 载荷组合分工况 + 甲板接口载荷导出 ----
+var ifaceXml=files['xl/worksheets/sheet15.xml'];
+ok(!!ifaceXml&&ifaceXml.indexOf('甲板接口载荷')>0,'xlsx interface sheet');
+ok(ifaceXml.indexOf('LC2 工作有风')>0&&ifaceXml.indexOf('2779')>0,'xlsx interface LC2 My 2779');
+ok(ifaceXml.indexOf('载荷组合工况与分工况许用')>0&&ifaceXml.indexOf('261.2')>0,'xlsx load case allow LC2');
+ok(param.indexOf('ifaceTestFzGen')>0&&param.indexOf('ifaceStowMGen')>0,'xlsx interface gen params');
+ok(ap.indexOf('按载荷组合工况分组')>0&&ap.indexOf('LC1 工作无风')>0,'xlsx appendix verdict by LC');
+ok(allXml.indexOf('[LC1]')>0&&allXml.indexOf('[LC3]')>0,'xlsx rows tagged LC');
+ok(normXml.indexOf('载荷组合工况')>0&&normXml.indexOf('甲板接口载荷')>0,'xlsx normMap LC/interface rows');
+var ch9Xml=chSheets[7];
+ok(ch9Xml.indexOf('基座/甲板接口载荷')>0,'xlsx ch9 interface subsection');
+// 接口试验 Fz 活公式求值 = 核心
+var ifaceF=null;
+ifaceXml.split('<row').forEach(function(seg){
+  if(seg.indexOf('LC4 试验')>0){var mm=seg.match(/<c r="B\d+"[^>]*><f>([^<]*)<\/f>/);if(mm)ifaceF=mm[1];}
+});
+ok(!!ifaceF,'xlsx interface test Fz live formula');
+if(ifaceF)approx(evalFormula(ifaceF,vals),res.deckInterface[2].Fz_kN,1,'xlsx interface test Fz eval = core');
 
 console.log('export: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

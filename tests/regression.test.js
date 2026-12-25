@@ -407,5 +407,43 @@ ok(ch3Text.indexOf('臂架截面自动选型')>=0&&ch3Text.indexOf(selSecs[0].b_
   'book ch3 selection subsection');
 ok(rSec.appendix.normMap.some(function(x){return x[0].indexOf('截面自动选型')>=0;}),'normMap section selection row');
 
+// ---- 载荷组合分工况许用 + 甲板接口载荷 ----
+var lcs=C.loadCases({fy_MPa:355,beta:1.022,allowDiv:1.5});
+approx(lcs[0].allow_MPa,231.6,0.2,'LC1 allow = CCS n1.5 stricter than BV eta0.67');
+approx(lcs[1].allow_MPa,261.2,0.2,'LC2 allow CCS n1.33');
+approx(lcs[3].allow_MPa,302.1,0.2,'LC4 allow CCS n1.15');
+approx(lcs[2].allow_MPa,302.1,0.2,'LC3 allow table value');
+approx(lcs[2].adoptedForCheck_MPa,231.6,0.2,'LC3 check keeps LC1 allow (basis unchanged)');
+ok(lcs[4].allow_MPa===null,'LC5 special no allow');
+var rLC=app.compute(app.DEFAULTS);
+ok(rLC.passN===56&&rLC.failN===0,'LC integration verdicts unchanged 56/0');
+approx(rLC.ctrl.maxUtil,0.838,0.002,'LC maxUtil unchanged');
+ok(rLC.verdictByLc.reduce(function(a,g){return a+g.pass+g.fail;},0)===56,'verdictByLc sums to 56');
+ok(rLC.verdictByLc[2].pass===5,'LC3 stowed 5 pass');
+var rSp=app.compute(Object.assign({},app.DEFAULTS,{chkPersonnel:true,chkSubsea:true,chkAHC:true}));
+ok(rSp.verdictByLc[4].pass===4,'LC5 specials 4 pass when on');
+ok(rLC.chapters.reduce(function(a,c){return a.concat(c.rows);},[]).every(function(r){return !!r.lc;}),
+  'all rows tagged LC');
+var bookTextLC=JSON.stringify(rLC.bookChapters);
+ok(bookTextLC.indexOf('载荷组合工况与分工况许用应力')>=0,'book ch1 load case table');
+ok(bookTextLC.indexOf('基座/甲板接口载荷')>=0,'book ch9 interface subsection');
+ok(rLC.appendix.normMap.some(function(x){return x[0].indexOf('载荷组合工况')>=0;}),'normMap LC row');
+ok(rLC.appendix.normMap.some(function(x){return x[0].indexOf('甲板接口载荷')>=0;}),'normMap interface row');
+// 接口载荷对照：LC2 My=倾覆2779、Fz=V=268；试验/搁置量级
+var di=rLC.deckInterface;
+approx(di[1].My0_kNm,2779,2,'interface LC2 My = overturn');
+approx(di[1].Mx90_kNm,2779,2,'interface LC2 Mx90 = overturn');
+approx(di[1].Fz_kN,268,1,'interface LC2 Fz = V');
+approx(di[1].Fz_kN,rLC.maxOverturn.fa_kN,0.01,'interface Fz = bearing Fa');
+approx(di[2].My0_kNm,2383,3,'interface test overturn 10t@15m');
+approx(di[2].Fz_kN,288,1,'interface test Fz');
+approx(di[3].Mx0_kNm,1240,2,'interface stowed M');
+approx(di[3].Fz_kN,314,1,'interface stowed Fz=Q');
+ok(di[1].Fx90_kN===di[1].Fy0_kN&&di[1].Fy90_kN===di[1].Fx0_kN,'interface azimuth swap shear');
+ok(di[2].Mz_kNm===0&&di[3].Mz_kNm===0,'interface test/stowed Mz=0');
+ok(rLC.model.deckInterface.rows.length===4&&rLC.model.loadCases.length===5,'model LC/interface export');
+// 分工况许用改变判定边界：风弯矩大时 LC2 许用高于 LC1（261>232）
+ok(rLC.loadCases[1].adoptedForCheck_MPa>rLC.loadCases[0].adoptedForCheck_MPa,'LC2 allow > LC1');
+
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);
