@@ -1,9 +1,57 @@
-body{font-family:system-ui,"Microsoft YaHei",sans-serif;margin:0;background:#f4f6f9;color:#1c2733}
-header{background:#1f3864;color:#fff;padding:18px 24px}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85}
-main{max-width:1080px;margin:18px auto;padding:0 14px;display:grid;gap:16px}
-.card{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:12px}
-label{font-size:13px;color:#445;display:grid;gap:4px}input{padding:7px;border:1px solid #c4cedb;border-radius:6px;font-size:14px}
-button{background:#1f3864;color:#fff;border:0;padding:9px 16px;border-radius:7px;cursor:pointer;margin-right:8px}
-table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #dde3ec;padding:6px 9px;text-align:left}
-th{background:#d9e2f3}.ok{color:#137333;font-weight:600}.bad{color:#b3261e;font-weight:600}
+*{box-sizing:border-box}
+body{margin:0;background:#e8ede9;color:#22302a;font-family:system-ui,"Microsoft YaHei","PingFang SC",sans-serif;font-size:15px;line-height:1.55}
+.wrap{max-width:950px;margin:0 auto;padding:18px 14px 40px}
+.hero{padding:10px 4px 2px}
+.hero h1{color:#14532d;font-size:27px;margin:0 0 6px}
+.hero .sub{margin:0 0 10px;color:#3d4f45}
+.disclaimer{background:#fdf6e3;border:1px solid #e3c878;border-left:5px solid #d9a514;border-radius:8px;padding:10px 14px;margin:0 0 4px;font-size:14px}
+.card{background:#fff;border:1px solid #d5ded8;border-radius:12px;padding:16px 18px;margin:14px 0;box-shadow:0 1px 3px rgba(20,60,40,.06)}
+.card h2{color:#14532d;font-size:19px;margin:0 0 10px}
+.card h3{color:#1c6b3c;font-size:15px;margin:14px 0 8px}
+.card.warn{background:#fffbe8;border-color:#e3c878}
+details.card>summary{cursor:pointer;color:#14532d;font-size:17px;font-weight:700;padding:2px 0}
+details.card.warn>summary{color:#8a6d00}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 14px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:440px){.grid{grid-template-columns:1fr}}
+label.f{display:grid;gap:3px;font-size:13px;color:#44564c}
+label.f input,label.f select,label.f textarea{padding:7px 8px;border:1px solid #b9c8be;border-radius:6px;font-size:14px;width:100%;background:#fff;color:#22302a}
+label.f textarea{min-height:64px;font-family:ui-monospace,Consolas,monospace}
+.checks{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0 2px;font-size:14px}
+.checks label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.note{font-size:13px;color:#5b6f62;margin:8px 0}
+.btnrow{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 0}
+.btnrow.sub{margin-top:10px}
+button{background:#fff;color:#14532d;border:1px solid #14532d;padding:9px 16px;border-radius:8px;cursor:pointer;font-size:14px}
+button:hover{background:#eef5f0}
+button.primary{background:#166534;color:#fff;border-color:#166534;font-weight:700;padding:11px 22px;font-size:15px}
+button.primary:hover{background:#14532d}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media(max-width:760px){.metrics{grid-template-columns:repeat(2,1fr)}}
+.metric{background:#f2f7f3;border:1px solid #d5e4d9;border-radius:10px;padding:10px 12px}
+.metric .k{font-size:12px;color:#5b6f62}
+.metric .v{font-size:19px;font-weight:700;color:#14532d;margin-top:2px}
+.metric .v.bad{color:#b3261e}
+#verdictLine{font-weight:700;margin:12px 0 0}
+#verdictLine.ok{color:#137333}#verdictLine.bad{color:#b3261e}
+table{border-collapse:collapse;width:100%;font-size:13.5px;margin:8px 0 14px}
+th,td{border:1px solid #d5ded8;padding:5px 8px;text-align:left;vertical-align:top}
+th{background:#e3efe6;color:#14532d}
+td.num,th.num{text-align:right}
+.ok{color:#137333;font-weight:600}.bad{color:#b3261e;font-weight:700}.info{color:#5b6f62}
+.bookcover{text-align:center;padding:18px 0 6px}
+.bookcover h2{font-size:23px;margin:0 0 4px}
+.bookcover .meta{color:#44564c;font-size:14px}
+.toc{background:#f2f7f3;border-radius:8px;padding:10px 16px;margin:12px 0}
+.toc ol{margin:4px 0;padding-left:22px}
+.chapter h3{border-bottom:2px solid #166534;padding-bottom:4px;font-size:16px}
+svg{width:100%;height:auto;display:block}
+footer{margin-top:20px}
+@media print{
+  body{background:#fff}
+  .wrap{max-width:none;padding:0}
+  .hero,#basicCard,#commonCard,#advCard,#summaryCard,#gaCard,footer{display:none!important}
+  #previewCard{border:0;box-shadow:none;margin:0;padding:0}
+  #previewCard>summary{display:none}
+  table{font-size:12px}
+}
