@@ -226,5 +226,15 @@ ok(keyRows.length>=15,'book key red rows >=15 got '+keyRows.length);
 var badBook=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,15\n15,8\n22,6'}));
 ok(badBook.bookVerdictRows.some(function(x){return x.verdict==='不安全'}),'overload book shows 不安全');
 
+// ---- 规范对应（2026-12-25 四份规范核对） ----
+var nm=app.compute(app.DEFAULTS).appendix.normMap;
+ok(nm.length>=20,'normMap rows>=20 got '+nm.length);
+ok(nm.every(function(r){return r.length===6;}),'normMap 6 cols');
+var nmText=nm.map(function(r){return r.join(' ');}).join('\n');
+['Ch.2 Sec.2[3.3.1]','Ch.2 Sec.3[2.3.2]','Ch.2 Sec.5[2.1]','Ch.5 Sec.1[11.3]',
+ '3.2.4.1','3.2.16.1','3.2.25.1','3.2.11.1','7.4.2','第1篇第3章第3节','第3篇']
+ .forEach(function(t){ok(nmText.indexOf(t)>=0,'normMap clause '+t);});
+var rrN=app.compute(app.DEFAULTS);ok(rrN.passN===56&&rrN.failN===0,'norm integration verdicts unchanged 56/0');
+
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

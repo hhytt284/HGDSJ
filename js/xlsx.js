@@ -302,7 +302,12 @@ function buildXlsx(book){
     {name:'目录',rows:tocRows,widths:[40],hyperlinks:tocLinks,orientation:'portrait'},
     {name:'参数表',rows:paramRows,widths:[38,30,14,52],freeze:1,validations:validations,orientation:'portrait'}
   ].concat(chapterSheets).concat([
-    {name:'附录',rows:apRows,widths:[20,18,16,18,16,16],freeze:2,condVerdictCol:5,orientation:'landscape'}
+    {name:'附录',rows:apRows,widths:[20,18,16,18,16,16],freeze:2,condVerdictCol:5,orientation:'landscape'},
+    {name:'规范对应',rows:[[{v:'逐章规范对应表（只引条款号与系数，条文以持证版原文为准）',s:ST.title}],
+      ['章/校核项','BV NR526 R05 2026-01','CCS 起重设备2007(+2016)','CCS 材料与焊接2025','采用值','一致性']
+        .map(function(h){return{v:h,s:ST.hdr};})]
+      .concat((book.normMap||[]).map(function(n){return n.map(function(c){return{v:c,s:ST.wrap};});})),
+     widths:[22,42,42,30,30,44],freeze:2,orientation:'landscape'}
   ]);
 
   var projectName=(meta.model||'HGDSJ')+' 计算书 '+(meta.docNo||'');

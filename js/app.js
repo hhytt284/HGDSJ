@@ -534,13 +534,13 @@ function compute(pIn){
   }
   // ---------- 成册行 ----------
   var ch1=[],ch2=[],ch3=[];
-  ch1.push(row('动载口径','BV 合成系数 ψd·ψh',f(num(p.psiD),2)+'×'+f(num(p.psiH),2),f(bvPhi,3),'—','—',null));
+  ch1.push(row('动载口径','BV 合成系数 ψd·ψh',f(num(p.psiD),2)+'×'+f(num(p.psiH),2)+'（ψd/ψh 为 CCS 3.2.4/3.2.5 口径；BV 港区 ψ0·αCZ·ΨCZ≈1.185~1.219，见附录C）',f(bvPhi,3),'—','—',null));
   ch1.push(row('动载口径','API 2C 动载系数 Cv','合同补充口径，取大者控制不叠加',f(num(p.apiCv),2),'—','—',null));
   ch1.push(row('动载口径','设计动载系数 φ','max(ψd·ψh, API Cv)，两口径取大不叠加',f(phi,3),'—',phi===num(p.apiCv)?'API 控制':'BV 控制',null,{f:XL_PHI,num:phi,fmt:'n3'}));
   ch1.push(row('总体','控制工况','载荷表逐行校核取利用率最大',ctrl.swl_t+'t @ '+ctrl.radius_m+'m（'+ctrl.ctrlSection+'）','—','—',null));
   ch1.push(row('起升机构','钢丝绳最大张力 Smax','φ(SWL+钩重)g/倍率/η^导向，'+maxSwl.swl_t+'t 工况',f(rope.Smax_kN,0),'kN','—',null,{f:XL_SMAX,num:rope.Smax_kN,fmt:'n0'}));
   ch1.push(row('起升机构','钢丝绳安全系数','破断拉力 '+f(num(p.ropeBreak),0)+'kN / Smax，要求 ≥'+num(p.ropeSfReq),f(rope.safety,2),'—',
-    rope.safety>=num(p.ropeSfReq)?'满足':'不满足',rope.safety>=num(p.ropeSfReq),
+    rope.safety>=num(p.ropeSfReq)?'满足（静张力口径约 '+f(rope.safety*phi,2)+'，BV/CCS 要求对静张力）':'不满足',rope.safety>=num(p.ropeSfReq),
     {f:'{P:ropeBreak}/('+XL_SMAX+')',num:rope.safety,vf:'IF({D}>={P:ropeSfReq},"满足","不满足")'}));
   ch1.push(row('起升机构','卷筒扭矩','Smax×节圆半径',f(rope.drumTorque_kNm,1),'kN·m','—',null,{f:'('+XL_SMAX+')*({P:drumDia}+(2*{P:layers}-1)*{P:ropeDia})/2000',num:rope.drumTorque_kNm,fmt:'n1'}));
   ch1.push(row('起升机构','起升减速机选型','扭矩×使用系数 '+f(num(p.gearboxSF),2)+' ≤ 额定 '+f(num(p.gearboxRated),0),
@@ -839,13 +839,37 @@ function compute(pIn){
         xlOverturnF:xlOverturn(ci)};
     }),
     norms:[
-      ['BV NR526 Ch.2 Sec.2','总设计载荷与 ΨCZ','动载口径主路线'],
-      ['BV NR526 Ch.3 Sec.1','水上吊装 αCZ 指导值','DAF 与水下折减 K'],
-      ['BV NR526 Ch.3 Sec.2','水下吊装 αCZ','水下 SWL 上限（勾选时）'],
-      ['BV NR526 Ch.3 Sec.3','载人吊装','载人上限与绳系数（勾选时）'],
-      ['API Spec 2C（第8版）','动载系数 Cv','合同补充口径，与 BV 取包络不叠加；Cv 版本与取值须持证版确认'],
-      ['CCS《船舶与海上设施起重设备规范》','中国船级社起重设备规范','国内送审/检验口径对照'],
-      ['SOLAS II-1/3-13、MSC.1/Circ.1663','起重设备试验与检验','负荷试验载荷与力矩限制器定值口径']
+      ['BV NR526 R05（2026-01）','Lifting Appliances onboard Ships and Offshore Units','主认证路线：Ch.2 设计载荷/结构/绳索/绞车/液压，Ch.3 近海/水下/载人，Ch.5 试验'],
+      ['CCS《船舶与海上设施起重设备规范》2007','2008-04-01 生效；2016 年第 1 次变更通告（新增 3.11 自卸设备）','国内送审口径：3.2 普通起重机系数/许用应力/绳索/试验第 7 章'],
+      ['CCS《材料与焊接规范》2025','R002-2025，2025-07-01 生效','材料牌号（第1篇第3章）、钢丝绳（第1篇第10章第4节）、焊接（第3篇）'],
+      ['API Spec 2C','动载系数 Cv（无原文，只引条款号）','合同补充口径，与 BV/CCS 取包络不叠加；Cv 版本与取值须持证版确认'],
+      ['SOLAS II-1/3-13、MSC.1/Circ.1663','起重设备试验与检验','负荷试验与检验簿口径']
+    ],
+    // 逐章规范对应：[章/校核项, BV NR526, CCS 起重设备2007(+2016), CCS 材料与焊接2025, 采用值, 一致性]
+    normMap:[
+      ['1 概述/送审资料','Ch.1 Sec.1[1]-[3]、Sec.2[3]','1.1/1.3.3/1.4（2016 改 1.3.6）','第1篇第1章通则','BV 主 + CCS 对照','一致'],
+      ['1 作业系数','Ch.2 Sec.2[1.2] ψ0 港区 I1.00/II1.03/III1.06/IV1.20','3.2.4.1 表 φd 物料1.0/甲板1.05/抓斗1.20','—','ψd=1.05（CCS 甲板口径）','BV II 类 1.03/III 类 1.06，1.05 居中'],
+      ['1 起升系数','Ch.2 Sec.2[2.1.3] ΨCZ=1+0.3aV，a=1，V 下限 0.5（SWL≤50t）→≥1.15','3.2.5.1 φh=1+0.3V，臂架式下限 1.10','—','ψh=1.10，合成 1.155','BV 港区合成 ψ0·αCZ·ΨCZ≈1.185~1.219 更严；API Cv=1.33 控制，判定不变'],
+      ['1 环境 DAF αCZ','港区 Ch.2 Sec.2[3.3.1] αCZ=1；近海 Ch.3 Sec.1[2.3] 公式/[2.3.2] 图','3.3.3 近海 φh 公式','—','α上1.30/α下2.00/ΨCZ1.15（专项折减）','近海指导量级；α下2.00 为模板值，BV Ch.3 Sec.2[2.2] 要求按海况分析定'],
+      ['1 倾斜/风速','Ch.2 Sec.2[3.2.1] 横倾5°纵倾2°；近海风 Ch.3 Sec.1[2.6.1] 作业25/搁置63 m/s','1.2.1(8) 横倾5°纵倾2°风速≤20m/s；3.2.12.1 q=0.613V² 作业20/放置55','—','横倾5/纵倾2，作业风20，搁置风55','倾斜一致；风速 =CCS，BV 近海更严（港区不适用）'],
+      ['1/2 材料 AH36','Ch.2 Sec.1[2.2.1] AH36 fy355，[2.2.2] 板厚选级','3.2.24/6.2 轧制钢','第1篇第3章第3节 AH36 fy355 Rm490~630','AH36 fy355','一致；板厚>25 BV 选 DH、>40 EH，待按厚确认'],
+      ['1 许用应力','Ch.2 Sec.3[2.3.2] η0.67/0.75/0.90，基柱0.63；[2.3.3] Re=min(ReH,Rm/1.2)','3.2.16.1 [σ]=σs/(βn)，β表2.3.5，n=1.5/1.33/1.15/1.15；基座3.6.2.1 n=2.0/1.75/1.6','第1篇第3章第3节 fy/Rm','[σ]=231.6 全章统一','=CCS 工况1；严于 BV 一般截面(237.9)；宽于基柱专用许用(CCS173.7/BV223.7)，基柱σ低判定不变'],
+      ['2 主要技术参数','Ch.2 Sec.2[1.1.3] 须明示 SWL/半径/倾斜/自重/速度/风速/DAF','3.2.1.2 性能明示','—','载荷表/速度/电制待确认','一致'],
+      ['3 变幅力/臂架强度','Ch.2 Sec.2[4] 工况Ia/Ib/II；Sec.3[2.3.4/2.3.5] 衡准、[2.4] ω、[3.6] 臂架、[2.2.3] 防跳臂','3.2.14 工况1~4、3.2.16~3.2.21、附录1','第3篇第5/6章结构焊接','φ=1.33 包络，控制利用率见摘要','偏严于两规范港区值；BV ω 逐节放大未计入，送审对齐'],
+      ['3 板局部屈曲','Ch.2 Sec.1[3.5]、Sec.3[2.5]+App.4','3.2.20/3.2.21','—','kc 公式临界应力','方法对照，送审按 App.4/CCS 复核'],
+      ['4 回转支承/倾覆','Ch.2 Sec.3[3.2] 支承选型+厂家证明、[3.1] 基柱','3.6 基座、3.10 支撑结构','—','Fa′/M′ fs 放大，厂家许用模板值','fs 为厂家口径非规范值，须厂家曲线确认'],
+      ['5 起升/钢丝绳','Ch.2 Sec.5[2.1] MBF≥ηT（T 静张力），η 动索 SWL≤10t 为5.0、10~160t 公式；Sec.6 绞车；App.2 效率','3.2.25.1 n 公式限3~5（对静载 W），3.2.25.3 滑轮径比≥19，3.2.26 制动≥1.5','第1篇第10章第4节钢丝绳','SF 对动张力 Smax，要求≥4','规范对静张力（BV η≈4.91/CCS n=5），现等效静口径约5.75 实际满足；直径比参数18<19 须改，实际滑轮径比20 满足'],
+      ['6 回转机构','Ch.2 Sec.2[2.2] 回转加速度（未知 γ0=0.6m/s²@Rmax）；Sec.8 控制安全','3.2.9 惯性1.5倍、4.3 控制保安','—','阻力矩汇总，制动 SF 要求1.5','制动要求借 CCS 起升/变幅口径'],
+      ['7 变幅油缸/液压','Ch.2 Sec.7[3.1] 液压系统、[3.2] 液压缸','4.1 机械电气控制、1.3.6(7)(8) 液压图纸(2016)','第1篇第4章钢管、第3篇第9章压力管系焊接','工作压力≤设计压力，杆屈曲 SF 要求3.5','3.5 为工程口径非规范明文'],
+      ['8/10 销轴/耳板','Ch.2 Sec.3[3.5] σAll=0.65Re、τAll=0.34Re；[3.4]+App.3 耳板','5.2 固定零部件、3.2.22 接头许用','第1篇第5章锻钢件','销剪/耳板挤压按模板许用','实际应力远低于 BV 许用判定不变；App.3 撕裂/Hertz 未算'],
+      ['9 基柱/塔身','Ch.2 Sec.1[3.4] D/t、Sec.3[3.1] η0.63/替代0.60Re','3.6 基座、3.10 支撑结构','第3篇第6章海上设施焊接','筒体组合应力+壳屈曲','对最严 CCS 基座许用利用率低，判定不变'],
+      ['11 螺栓','Ch.2 Sec.3[3.3] 等级≥8.8、预紧70~90%屈服、扭矩 Cmin/max 公式','3.2.23 支承螺栓、3.2.22.2 螺栓许用','—','48×M30，预紧比/扭矩见第11章','⚠ 预紧比与扭矩低于 BV 下限，须确认后调整（见待确认）'],
+      ['附录 试验','Ch.5 Sec.1[11.3] SWL≤20t 1.25SWL、20~50 SWL+5、≥50 1.1SWL','7.4.2 表7.4.1.1 同分界（196kN/490kN）','—','1.25SWL（≤20t）','两规范一致'],
+      ['附录 载人专项','Ch.3 Sec.3[3.1.1] ≤50%货SWL、[4.1.1] 绳SF=2×Sec.5、吊篮10:1','3.1.4 参照3.2/3.3/3.5+第4章','—','50%上限、绳SF MAX(2η,8)','现口径偏严于 BV 2η'],
+      ['附录 水下专项','Ch.3 Sec.2[2.2] αCZ 按海况分析','3.4 潜水器吊放绳SF','—','K=α上/α下 折减','工程口径，BV 无固定 K 公式，送审分析定'],
+      ['附录 搁置','近海 Ch.3 Sec.1[2.6.1] 搁置风63m/s','3.2.11.1 放置：垂向±1.0g/水平±0.5g/静横倾30°/风55；3.2.14.4 工况3','—','风55、倾斜5°、a垂0.3g/a水0.15g','⚠ 加速度/倾斜远小于 CCS 放置组合，现判定不代表 CCS 工况3，须复算或注明系固条件'],
+      ['焊接/焊缝','Ch.2 Sec.1[2.3]、Ch.5 制造检验','6.5 焊接、3.2.22.1 焊缝许用表','第3篇第2/3/4/5/6章+附录1无损检测','未逐焊缝校核','缺口，送审补齐'],
+      ['API 2C','—','—','—','Cv 用户填（现1.33）','无原文，只引条款号，持证版确认']
     ],
     pending:(function(){
       var list=[
@@ -853,7 +877,9 @@ function compute(pIn){
         '安装船型与基座接口尺寸、甲板承重与船体加强',
         '各节臂/塔身/主臂截面尺寸按原图纸复核（Ix/Z/箱型尺寸为模板校准值，非图纸值）',
         '回转支承厂家滚道与螺栓载荷曲线确认（许用 Fa/M 为模板值，现按当量载荷≤许用值判定）',
-        'API Spec 2C 版本与 Cv 取值确认（现填 Cv='+num(p.apiCv)+'，须按持证版与合同口径）',
+        '规范版本确认：BV NR526 证书版次（现按 R05 2026-01 对应）、CCS 是否双证（起重设备2007+2016变更/材料与焊接2025）、API Spec 2C 持证版与 Cv 取值（现填 Cv='+num(p.apiCv)+'）',
+        '搁置工况按 CCS 3.2.11.1 放置组合（±1.0g/±0.5g/静横倾30°/风55）复算，或书面注明港区系固条件（现模板加速度偏小）',
+        '回转支承螺栓预紧按 BV NR526 Ch.2 Sec.3[3.3.4] 70~90% 屈服与扭矩下限确认（现预紧比/扭矩偏低，须厂家确认后调整）',
         '滑块材料许用比压厂家确认；卷筒/滑轮绳槽与 '+num(p.ropeDia)+'mm 绳匹配核对',
         '疲劳、焊缝与局部屈曲详细计算及 FEA（送审前补齐）',
         '遥控/驾驶室配置、涂装等级、预算与交期'
@@ -919,7 +945,7 @@ function compute(pIn){
   // ----- 1 概述 -----
   chapter('1','概述','1概述与参数',[
     H('1.1','规范依据'),
-    NOTE('本计算书按 BV NR526（船用起重设备）现行版口径编制，动载系数与 API Spec 2C '
+    NOTE('本计算书按 BV NR526 R05（2026-01）口径编制，CCS《船舶与海上设施起重设备规范》2007（+2016变更）与《材料与焊接规范》2025 逐章对应见附录C-2，动载系数与 API Spec 2C '
       +'Cv 并行比较取包络；CCS《船舶与海上设施起重设备规范》作国内送审口径对照；'
       +'负荷试验与检验参照 SOLAS II-1/3-13。规范只引条款号，条文以持证版原文为准（见附录规范出处表）。'),
     RB([
@@ -1396,6 +1422,10 @@ function buildExcel(p,res,dateStr){
     xlRow([xlCell('附录C 规范出处（只引条款号）','title')]),
     xlRow([xlCell('规范','hdr'),xlCell('名称','hdr'),xlCell('本计算书用途','hdr')]));
   res.appendix.norms.forEach(function(n){ ap.push(xlRow([xlCell(n[0]),xlCell(n[1]),xlCell(n[2])])); });
+  ap.push(xlRow([xlCell('附录C-2 逐章规范对应表（只引条款号与系数）','title')]),
+    xlRow([xlCell('章/校核项','hdr'),xlCell('BV NR526 R05 2026-01','hdr'),xlCell('CCS 起重设备2007(+2016)','hdr'),
+      xlCell('CCS 材料与焊接2025','hdr'),xlCell('采用值','hdr'),xlCell('一致性','hdr')]));
+  (res.appendix.normMap||[]).forEach(function(n){ ap.push(xlRow(n.map(function(c){return xlCell(c)}))); });
   ap.push(xlRow([xlCell('附录D 待确认清单','title')]));
   res.appendix.pending.forEach(function(t,i){ ap.push(xlRow([xlCell(i+1),xlCell(t)])); });
   sheets.push({name:'附录',rows:ap,widths:[150,150,110,130,110,110]});
@@ -1466,7 +1496,7 @@ function buildXlsxBook(p,res,dateStr){
         +'，利用率 '+f(res.ctrl.maxUtil,2)+'）',
       summaryText:res.passN+' 项安全 / '+res.failN+' 项不安全',passN:res.passN,failN:res.failN},
     params:params,chart:res.chart,chapters:res.chapters,bookChapters:res.bookChapters,
-    appendixRows:res.appendix.loadRows,norms:res.appendix.norms,pending:res.appendix.pending});
+    appendixRows:res.appendix.loadRows,norms:res.appendix.norms,normMap:res.appendix.normMap,pending:res.appendix.pending});
 }
 
 // ---------- Node 导出（自检用） ----------
@@ -1911,6 +1941,12 @@ function renderBook(p,res){
     +'<table class="booktable"><tr><th>规范</th><th>名称</th><th>本计算书用途</th></tr>'
     +res.appendix.norms.map(function(n){
       return '<tr><td>'+esc(n[0])+'</td><td>'+esc(n[1])+'</td><td>'+esc(n[2])+'</td></tr>';
+    }).join('')+'</table>'
+    +'<h4 class="sec-title">附录C-2　逐章规范对应表（只引条款号与系数）</h4>'
+    +'<table class="booktable"><tr><th>章/校核项</th><th>BV NR526 R05 2026-01</th>'
+    +'<th>CCS 起重设备2007(+2016)</th><th>CCS 材料与焊接2025</th><th>采用值</th><th>一致性</th></tr>'
+    +(res.appendix.normMap||[]).map(function(n){
+      return '<tr>'+n.map(function(c){return '<td>'+esc(c)+'</td>';}).join('')+'</tr>';
     }).join('')+'</table>'
     +'<h4 class="sec-title">附录D　待确认清单</h4><ol>'
     +res.appendix.pending.map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ol></div>';

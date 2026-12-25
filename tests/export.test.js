@@ -55,7 +55,7 @@ var files=unzip(bytes);
  .forEach(function(f){ok(!!files[f],'has '+f);});
 var wb=files['xl/workbook.xml'];
 ['封面','目录','参数表','1概述与参数','3臂架强度','4回转支承','5起升机构','6回转机构',
- '7变幅油缸','8钢丝绳与轴','9基柱与塔身','10耳板与销轴','11支承螺栓','12搁置状态','附录']
+ '7变幅油缸','8钢丝绳与轴','9基柱与塔身','10耳板与销轴','11支承螺栓','12搁置状态','附录','规范对应']
  .forEach(function(name){ok(wb.indexOf('name="'+name+'"')>=0,'sheet '+name);});
 ok(wb.indexOf('fullCalcOnLoad="1"')>=0,'fullCalcOnLoad');
 ok(wb.indexOf('_xlnm.Print_Titles')>=0,'print titles defined');
@@ -127,7 +127,7 @@ function paramSheetFor(nSec){
   var kk=Object.keys(ff).filter(function(x){return /worksheets\/sheet\d+\.xml/.test(x);});
   var paramXml=null,ch2Xml=null;
   kk.forEach(function(x){ if(ff[x].indexOf('boomSections')>0)paramXml=ff[x];
-    if(ff[x].indexOf('臂架强度')>0)ch2Xml=ff[x]; });
+    if(ff[x].indexOf('臂架强度')>0&&ff[x].indexOf('逐章规范对应表')<0)ch2Xml=ff[x]; });
   return {files:ff,param:paramXml,ch2:ch2Xml,res:rr,bytes:bb};
 }
 var s2=paramSheetFor(2),s4=paramSheetFor(4),s8=paramSheetFor(8);
@@ -139,6 +139,14 @@ ok(s8.bytes.length>s2.bytes.length,'xlsx grows with sections');
 ok(s2.ch2.indexOf('伸二臂')<0,'2 sections ch3 no section2 rows');
 ok(s8.ch2.indexOf('伸四臂')>0,'8 sections ch3 has section4 rows (sec7 root beyond radius, not participating)');
 ok(s4.param.indexOf('回网页重新生成')>0,'boomSections note regenerate');
+
+// ---- 规范对应 ----
+ok(res.appendix.normMap.length>=20,'normMap rows '+res.appendix.normMap.length);
+var normXml=Object.keys(files).map(function(k){return files[k];}).join('');
+['NR526 R05','Ch.2 Sec.3[2.3.2]','3.2.16.1','3.2.25.1','3.2.11.1','材料与焊接规范','R002-2025','逐章规范对应表']
+ .forEach(function(t){ok(normXml.indexOf(t)>=0,'norm text '+t);});
+ok(res.appendix.pending.join('').indexOf('规范版本确认')>=0,'pending norm version');
+ok(res.appendix.pending.join('').indexOf('CCS 3.2.11.1')>=0,'pending stowed diff');
 
 console.log('export: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);
