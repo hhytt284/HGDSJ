@@ -160,5 +160,39 @@ ok(errs({fy:50}).length>0,'validate fy range');
 var pc=app.parseChartStrict('5,15\n15，8\n22,3');
 ok(pc.rows.length===3&&pc.errors.length===0,'parseChartStrict fullwidth comma');
 
+// ---- 伸缩臂总节数（含主臂，默认4，2~8） ----
+ok(app.DEFAULTS.boomSections===4,'boomSections default 4');
+ok(app.effectiveSections(app.DEFAULTS)===4,'effectiveSections telescopic 4');
+ok(app.effectiveSections(Object.assign({},app.DEFAULTS,{craneType:'straight',boomSections:8}))===1,'straight ignores sections');
+ok(app.effectiveSections(Object.assign({},app.DEFAULTS,{craneType:'knuckle',boomSections:8}))===4,'knuckle template 4');
+ok(app.effectiveSections(Object.assign({},app.DEFAULTS,{craneType:'knuckleTelescopic',boomSections:6}))===6,'knuckleTelescopic sections');
+var r2=app.compute(Object.assign({},app.DEFAULTS,{boomSections:2}));
+ok(r2.secCount===2&&r2.secs.length===2&&r2.secs[1].name==='伸一臂','2 sections compute');
+ok(r2.model.boomSectionCount===2&&r2.model.boomSections.length===2,'2 sections model');
+var r8=app.compute(Object.assign({},app.DEFAULTS,{boomSections:8}));
+ok(r8.secCount===8&&r8.secs.length===8&&r8.secs[7].name==='伸七臂','8 sections compute');
+ok(r8.failN===0,'8 sections no fail');
+ok(r8.model.boomSections.length===8,'8 sections model');
+approx(r8.ctrl.maxUtil,0.838,0.002,'8 sections util unchanged');
+var r4=app.compute(app.DEFAULTS);
+ok(r4.passN===56&&r4.failN===0,'default 4 sections 56/0');
+approx(r4.ctrl.maxUtil,0.838,0.002,'default util 0.838');
+approx(r4.rope.safety,4.32,0.01,'default rope SF 4.32');
+approx(r4.luffCtrl.Tmax_kN,1222,3,'default Tmax 1222');
+approx(r4.maxOverturn.overturn_kNm,2779,3,'default overturn 2779');
+ok(errs({boomSections:9}).some(function(e){return e.key==='boomSections'}),'validate sections max 8');
+ok(errs({boomSections:1}).some(function(e){return e.key==='boomSections'}),'validate sections min 2');
+ok(errs({boomSections:2.5}).some(function(e){return e.key==='boomSections'}),'validate sections integer');
+ok(app.validateWarnings(Object.assign({},app.DEFAULTS,{ix1:9})).length>0,'section Ix increase warns');
+ok(app.validateWarnings(app.DEFAULTS).length===0,'default no section warning');
+// 旧版参数 JSON 无节数字段：默认4节不报错
+var oldP=Object.assign({},app.DEFAULTS);delete oldP.boomSections;delete oldP.ix4;delete oldP.ix7;
+ok(app.validateParams(oldP).length===0,'old JSON validate clean');
+ok(app.compute(oldP).secCount===4,'old JSON compute defaults 4');
+ok(app.normalizeParams(oldP).boomSections===4,'normalize fills 4');
+// 未生效节参数填错不拦截生效计算
+ok(errs({boomSections:2,ix7:-1}).length===0,'inactive section not validated');
+ok(errs({boomSections:8,ix7:-1}).length>0,'active section validated');
+
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

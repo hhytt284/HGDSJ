@@ -10,7 +10,7 @@ var C = (typeof module==='object' && module.exports) ? require('./calc.js')
 var DEFAULTS = {
   // 项目信息
   project:'（项目/船名待填）', model:'3T22M', docNo:'HGDSJ-3T22M-JS', version:'v1.0',
-  author:'', checker:'', approver:'', craneType:'telescopic',
+  author:'', checker:'', approver:'', craneType:'telescopic', boomSections:4,
   // 主要性能
   swl:3, swlRadius:22, rMin:3, rMax:22, liftHeight:90, hoistSpeed:10, slewSpeed:0.6, motorKw:74,
   // 作业条件与专项
@@ -24,7 +24,12 @@ var DEFAULTS = {
   ixMain:4.90, zMain:456, selfMain:380, rootMain:0,
   ix1:2.61, z1:399, add1:2, self1:430, root1:4.5,
   ix2:1.313, z2:362, add2:3, self2:240, root2:8.5,
-  ix3:1.25, z3:337, self3:130, root3:13,
+  ix3:1.25, z3:337, add3:0, self3:130, root3:13,
+  // 伸四~伸七：节数>4 时的模板默认值（按截面逐节递减生成，非图纸值，须按图纸核对）
+  ix4:0.78, z4:315, add4:0, self4:85, root4:16.5,
+  ix5:0.48, z5:295, add5:0, self5:55, root5:19.5,
+  ix6:0.30, z6:275, add6:0, self6:35, root6:22,
+  ix7:0.18, z7:255, add7:0, self7:20, root7:24.5,
   pedestalDia:1800, pedestalWall:25,
   // 高级 1 作业条件与 DAF
   psiD:1.05, psiH:1.10, apiCv:1.33, extraWeight:0, windSpeed:20, heel:5, trim:2,
@@ -81,7 +86,8 @@ var TORQUE = {24:[850,748],27:[1250,1100],30:[1700,1496],33:[2200,1936],36:[2800
 var F_PROJECT = [
   ['project','项目 / 船名','text'],['model','吊机型号','text'],['docNo','计算书编号','text'],['version','版本','text'],
   ['author','编制','text'],['checker','校对','text'],['approver','审核','text'],
-  ['craneType','机型','select:telescopic=直臂伸缩吊,knuckle=折臂吊,straight=直臂吊,knuckleTelescopic=折臂伸缩吊']
+  ['craneType','机型','select:telescopic=直臂伸缩吊,knuckle=折臂吊,straight=直臂吊,knuckleTelescopic=折臂伸缩吊'],
+  ['boomSections','伸缩臂总节数（含主臂，2~8）','number']
 ];
 var F_PERF = [
   ['swl','额定 SWL (t)','number'],['swlRadius','对应半径 (m)','number'],
@@ -106,14 +112,6 @@ var F_COMMON = [
   ['raceMAllow','支承许用倾覆力矩 M (kN·m，厂家曲线)','number'],
   ['material','材料牌号','select:Q355=Q355,AH36=AH36,Q460=Q460,Q690=Q690'],['fy','材料屈服强度 (MPa)','number'],
   ['boomWeight','臂架总重 (kN)','number'],['craneMass','整机质量 (t)','number'],
-  ['ixMain','主臂 Ix (1e9 mm⁴)','number'],['zMain','主臂 Zmax (mm)','number'],
-  ['selfMain','主臂自重弯矩@Rmax (kN·m)','number'],['rootMain','主臂根部半径 (m)','number'],
-  ['ix1','伸一臂 Ix (1e9 mm⁴)','number'],['z1','伸一臂 Zmax (mm)','number'],
-  ['add1','伸一翼缘加厚 (mm)','number'],['self1','伸一自重弯矩@Rmax (kN·m)','number'],['root1','伸一根部半径 (m)','number'],
-  ['ix2','伸二臂 Ix (1e9 mm⁴)','number'],['z2','伸二臂 Zmax (mm)','number'],
-  ['add2','伸二翼缘加厚 (mm)','number'],['self2','伸二自重弯矩@Rmax (kN·m)','number'],['root2','伸二根部半径 (m)','number'],
-  ['ix3','伸三臂 Ix (1e9 mm⁴)','number'],['z3','伸三臂 Zmax (mm)','number'],
-  ['self3','伸三自重弯矩@Rmax (kN·m)','number'],['root3','伸三根部半径 (m)','number'],
   ['pedestalDia','基柱筒体外径 (mm)','number'],['pedestalWall','基柱筒体壁厚 (mm)','number']
 ];
 var F_ADV = [
@@ -206,6 +204,49 @@ var LABELS={};
 [F_PROJECT,F_PERF,F_COND,F_COMMON].forEach(function(g){g.forEach(function(f){LABELS[f[0]]=f[1];});});
 F_ADV.forEach(function(g){g[1].forEach(function(f){LABELS[f[0]]=f[1];});});
 F_CHECKS.forEach(function(c){LABELS[c[0]]=c[1];});
+// ---------- 伸缩臂节数（总节数含主臂，默认4=主臂+伸一/二/三，范围2~8） ----------
+var SEC_NAMES=['主臂','伸一臂','伸二臂','伸三臂','伸四臂','伸五臂','伸六臂','伸七臂'];
+var SEC_SUFFIX=['Main','1','2','3','4','5','6','7'];
+function secKeys(i){var x=SEC_SUFFIX[i];
+  return {ix:'ix'+x,z:'z'+x,add:i===0?null:'add'+x,self:'self'+x,root:'root'+x};}
+function isTeleType(t){return t==='telescopic'||t==='knuckleTelescopic';}
+// 实际参与计算的节数：伸缩机型按 boomSections；直臂1节；折臂沿用模板4节（前臂取伸二截面）
+function effectiveSections(p){
+  var t=(p&&p.craneType)||'telescopic';
+  if(t==='straight')return 1;
+  if(t==='knuckle')return 4;
+  var n=parseInt(p&&p.boomSections,10);
+  if(!isFinite(n))n=4;
+  return Math.min(8,Math.max(2,n));
+}
+function sectionFields(n){
+  var out=[];
+  for(var i=0;i<n;i++){var k=secKeys(i),nm=SEC_NAMES[i];
+    out.push([k.ix,nm+' Ix (1e9 mm⁴)','number'],[k.z,nm+' Zmax (mm)','number']);
+    if(k.add)out.push([k.add,nm+'翼缘加厚 (mm)','number']);
+    out.push([k.self,nm+'自重弯矩@Rmax (kN·m)','number'],[k.root,nm+'根部半径 (m)','number']);
+  }
+  return out;
+}
+sectionFields(8).forEach(function(f){LABELS[f[0]]=f[1];});
+// 旧版参数 JSON 兼容：缺失字段用默认值补齐（无 boomSections 时默认4节）
+function normalizeParams(p){
+  var out={},src=p||{};
+  Object.keys(DEFAULTS).forEach(function(k){out[k]=src[k]==null?DEFAULTS[k]:src[k];});
+  return out;
+}
+// 节截面递减只警告不拦截
+function validateWarnings(p){
+  var warnings=[],n=effectiveSections(p);
+  if(!isTeleType(p.craneType))return warnings;
+  var prev=null;
+  for(var i=0;i<n;i++){var k=secKeys(i);
+    var ix=num(p[k.ix])*(k.add?1+0.07*num(p[k.add]):1);
+    if(prev!=null&&ix>prev)warnings.push(SEC_NAMES[i]+' Ix 大于上一节，伸缩臂截面通常逐节递减，请核对（仅警告，不拦截计算）');
+    prev=ix;
+  }
+  return warnings;
+}
 // 严格载荷表解析：每行「半径,SWL」，半径严格递增、SWL 不递增
 function parseChartStrict(text){
   var rows=[],errors=[],lines=String(text||'').split(/\n/);
@@ -232,12 +273,19 @@ function validateParams(p){
   var errors=[];
   function lab(k){return LABELS[k]||k;}
   function val(k){var v=p[k];return typeof v==='number'?v:parseFloat(v);}
-  var NONNEG={extraWeight:1,hs:1,add1:1,add2:1,luffManualT:1,heel:1,trim:1,stowAVert:1,stowAHoriz:1,stowTilt:1,rootMain:1,alphaMin:1};
+  var NONNEG={extraWeight:1,hs:1,add1:1,add2:1,add3:1,add4:1,add5:1,add6:1,add7:1,root1:1,root2:1,root3:1,root4:1,root5:1,root6:1,root7:1,luffManualT:1,heel:1,trim:1,stowAVert:1,stowAHoriz:1,stowTilt:1,rootMain:1,alphaMin:1};
   var ANYNUM={rodPerp:1,baseX:1,baseY:1};
   var INTS={falls:1,layers:1,guides:1,cylCount:1,boltN:1,driveCount:1,motorCount:1,pumpCount:1,
     ringTeeth:1,pinionTeeth:1,pinPlanes:1,pinPlates:1};
+  var effN=effectiveSections(p);
+  var activeSecKeys={};
+  sectionFields(effN).forEach(function(f){activeSecKeys[f[0]]=1;});
+  var allSecKeys={};
+  sectionFields(8).forEach(function(f){allSecKeys[f[0]]=1;});
   Object.keys(DEFAULTS).forEach(function(k){
     if(typeof DEFAULTS[k]!=='number')return;
+    if(p[k]==null)return; // 旧版 JSON 缺失字段：normalizeParams 补默认值，不报错
+    if(allSecKeys[k]&&!activeSecKeys[k])return; // 未生效节的参数不校验
     var raw=p[k],v=val(k);
     if(raw===''||raw==null||!isFinite(v)){errors.push({key:k,msg:lab(k)+'：须填数字，不能为空'});return;}
     if(ANYNUM[k])return;
@@ -262,6 +310,12 @@ function validateParams(p){
   chk(v('pedestalWall')*2<v('pedestalDia'),'pedestalWall','基柱壁厚×2 须小于筒体外径');
   chk(v('boomTfTop')+v('boomTfBot')<v('boomH'),'boomTfTop','主臂上下翼缘厚之和须小于箱高');
   chk(v('towerTf')*2<v('towerH'),'towerTf','塔身翼缘厚×2 须小于箱高');
+  if(p.boomSections!=null){
+    chk(Math.floor(v('boomSections'))===v('boomSections'),'boomSections',
+      '伸缩臂总节数（含主臂）须为整数（当前 '+p.boomSections+'）');
+    chk(v('boomSections')>=2&&v('boomSections')<=8,'boomSections',
+      '伸缩臂总节数（含主臂）须在 2~8 之间（当前 '+v('boomSections')+'，默认4=主臂+3节伸缩）');
+  }
   chk(v('alphaDown')>=v('alphaUp'),'alphaDown','BV αCZ 水下不应小于水上（水下动载更大）');
   var chart=parseChartStrict(p.loadChart);
   chart.errors.forEach(function(m){errors.push({key:'loadChart',msg:m});});
@@ -273,20 +327,23 @@ function validateParams(p){
 }
 
 // ---------- 计算（纯函数，Node 可测） ----------
-function compute(p){
+function compute(pIn){
+  var p=normalizeParams(pIn);
   var chart=parseChart(p.loadChart);
   var bvPhi=num(p.psiD,1.05)*num(p.psiH,1.10);
   var phi=Math.max(bvPhi,num(p.apiCv,1.33));
   var allow=num(p.fy,355)/(num(p.allowDiv,1.5)*num(p.allowFactor,1.022));
   var hook=num(p.hook)+num(p.extraWeight);
   var rMax=Math.max.apply(null,chart.map(function(c){return c.radius_m}));
-  // 各节臂截面（翼缘加厚按 Ix 增量近似：伸一 6.5%/mm、伸二 7.5%/mm，向内加厚外形不变）
-  var secs=[
-    {name:'主臂', Ix:num(p.ixMain)*1e9, Z:num(p.zMain), self22:num(p.selfMain), root:num(p.rootMain)},
-    {name:'伸一臂', Ix:num(p.ix1)*1e9*(1+0.065*num(p.add1)), Z:num(p.z1), self22:num(p.self1), root:num(p.root1)},
-    {name:'伸二臂', Ix:num(p.ix2)*1e9*(1+0.075*num(p.add2)), Z:num(p.z2), self22:num(p.self2), root:num(p.root2)},
-    {name:'伸三臂', Ix:num(p.ix3)*1e9, Z:num(p.z3), self22:num(p.self3), root:num(p.root3)}
-  ];
+  // 各节臂截面（按总节数动态生成；翼缘加厚按 Ix 增量近似：伸一 6.5%/mm、伸二 7.5%/mm、其余 7%/mm，向内加厚外形不变）
+  var secCount=effectiveSections(p);
+  var secs=[];
+  for(var si=0;si<secCount;si++){var sk=secKeys(si);
+    var addRate=si===1?0.065:(si===2?0.075:0.07);
+    secs.push({name:SEC_NAMES[si],index:si,
+      Ix:num(p[sk.ix])*1e9*(sk.add?1+addRate*num(p[sk.add]):1),
+      Z:num(p[sk.z]),self22:num(p[sk.self]),root:num(p[sk.root])});
+  }
   var type=p.craneType||'telescopic';
   var isTele=(type==='telescopic'||type==='knuckleTelescopic');
   var isKnuckle=(type==='knuckle'||type==='knuckleTelescopic');
@@ -299,6 +356,7 @@ function compute(p){
       return {name:s.name,Ix_mm4:s.Ix,Z_mm:s.Z,root_m:s.root,selfMoment_kNm:s.self22*scale};
     });
     var all=C.boomCase({swl_t:c.swl_t,hook_t:hook,radius_m:c.radius_m,phi:phi,sections:sIn,allow_MPa:allow});
+    all.forEach(function(r,i){r.index=activeSecs[i].index;});
     var used=all.filter(function(r,i){ return c.radius_m-activeSecs[i].root>2; });
     if(!used.length) used=[all[0]];
     var maxUtil=Math.max.apply(null,used.map(function(r){return r.util}));
@@ -351,7 +409,7 @@ function compute(p){
     kn=C.knuckle({phi:phi,swl_t:ctrl.swl_t,hook_t:hook,mainLen_m:num(p.mainLen),jibLen_m:num(p.jibLen),
       mainAngle_deg:num(p.mainAng),jibAngle_deg:num(p.jibAng),knuckleArm_m:num(p.knuckleArm),
       jibWeight_kN:num(p.jibWeight),mainWeight_kN:num(p.mainWeight),
-      jibIx_mm4:secs[2].Ix,jibZ_mm:secs[2].Z,mainIx_mm4:secs[0].Ix,mainZ_mm:secs[0].Z});
+      jibIx_mm4:(secs[2]||secs[secs.length-1]).Ix,jibZ_mm:(secs[2]||secs[secs.length-1]).Z,mainIx_mm4:secs[0].Ix,mainZ_mm:secs[0].Z});
   }
 
   // 零件
@@ -467,16 +525,13 @@ function compute(p){
   function xlOverturn(i){return XL_PHI+'*({C:'+i+':swl}+'+XL_HOOK+')*9.81*{C:'+i+':radius}+{P:selfMoment}+{P:otherMoment}';}
   function xlVertical(i){return '({P:craneMass}+{C:'+i+':swl}+'+XL_HOOK+')*9.81';}
   function xlSectionSigma(caseIdx,sec){
-    var ixKey={ '主臂':'ixMain','伸一臂':'ix1','伸二臂':'ix2','伸三臂':'ix3'}[sec.name];
-    var zKey={ '主臂':'zMain','伸一臂':'z1','伸二臂':'z2','伸三臂':'z3'}[sec.name];
-    var selfKey={ '主臂':'selfMain','伸一臂':'self1','伸二臂':'self2','伸三臂':'self3'}[sec.name];
-    var rootKey={ '主臂':'rootMain','伸一臂':'root1','伸二臂':'root2','伸三臂':'root3'}[sec.name];
-    var addF=sec.name==='伸一臂'?'*(1+0.065*{P:add1})':sec.name==='伸二臂'?'*(1+0.075*{P:add2})':'';
-    return '('+XL_PHI+'*({C:'+caseIdx+':swl}+'+XL_HOOK+')*9.81*MAX(0,{C:'+caseIdx+':radius}-{P:'+rootKey+'})'
-      +'+{P:'+selfKey+'}*POWER(MIN({C:'+caseIdx+':radius},{P:rMaxGen})/{P:rMaxGen},1.15))*1000000'
-      +'/({P:'+ixKey+'}*1000000000'+addF+'/{P:'+zKey+'})';
+    var k=secKeys(sec.index==null?SEC_NAMES.indexOf(sec.name):sec.index);
+    var addRate=sec.index===1?0.065:(sec.index===2?0.075:0.07);
+    var addF=k.add?'*(1+'+addRate+'*{P:'+k.add+'})':'';
+    return '('+XL_PHI+'*({C:'+caseIdx+':swl}+'+XL_HOOK+')*9.81*MAX(0,{C:'+caseIdx+':radius}-{P:'+k.root+'})'
+      +'+{P:'+k.self+'}*POWER(MIN({C:'+caseIdx+':radius},{P:rMaxGen})/{P:rMaxGen},1.15))*1000000'
+      +'/({P:'+k.ix+'}*1000000000'+addF+'/{P:'+k.z+'})';
   }
-
   // ---------- 成册行 ----------
   var ch1=[],ch2=[],ch3=[];
   ch1.push(row('动载口径','BV 合成系数 ψd·ψh',f(num(p.psiD),2)+'×'+f(num(p.psiH),2),f(bvPhi,3),'—','—',null));
@@ -511,7 +566,7 @@ function compute(p){
     {f:'{P:cylCount}*PI()^2*206000*(PI()*{P:rod}^4/64)/{P:cylLen}^2/1000/{P:tmaxGen}',
      num:cyl.bucklingSF,vf:'IF({D}>=3.5,"满足","不满足")'}));
   if(tele){
-    ch1.push(row('伸缩机构','伸缩缸推力估算（单节）','节重(sinα+μcosα)+滑块摩擦',f(tele.thrust_kN,0),'kN','—',null));
+    ch1.push(row('伸缩机构','伸缩缸推力估算（单节）','总节数 '+secCount+' 节（含主臂，伸缩 '+(secCount-1)+' 节）；按最重单节：节重(sinα+μcosα)+滑块摩擦',f(tele.thrust_kN,0),'kN','—',null));
     ch1.push(row('伸缩机构','伸缩缸工作压力','推力/缸面积 Ø'+num(p.teleBore),f(tele.pressure_MPa,1),'MPa',
       tele.pressure_MPa<=num(p.designPressure)?'满足':'不满足',tele.pressure_MPa<=num(p.designPressure)));
   }
@@ -818,8 +873,11 @@ function compute(p){
     craneType:type, craneTypeName:TYPE_NAMES[type],
     loadChart:chart, phi:+f(phi,3), bvPhi:+f(bvPhi,3),
     material:{grade:p.material, fy_MPa:num(p.fy), allow_MPa:+f(allow,1)},
-    boomSections:secs.map(function(s){return {name:s.name,height_mm:s.Z*2,
-      Ix_mm4:Math.round(s.Ix),W_mm3:Math.round(s.Ix/s.Z),rootRadius_m:s.root};}),
+    boomSectionCount:secCount,
+    boomSections:secs.map(function(s){var k=secKeys(s.index);
+      return {name:s.name,height_mm:s.Z*2,
+      Ix_mm4:Math.round(s.Ix),W_mm3:Math.round(s.Ix/s.Z),rootRadius_m:s.root,
+      flangeAdd_mm:k.add?num(p[k.add]):0,selfMomentAtRmax_kNm:num(p[k.self])};}),
     strengthening:{section1_flangeAdd_mm:num(p.add1),section2_flangeAdd_mm:num(p.add2),note:'向内加厚，外形不变'},
     tower:{Ix_mm4:Math.round(num(p.towerIx)*1e9),Z_mm:num(p.towerZ)},
     pedestal:{dia_mm:num(p.pedestalDia),wall_mm:num(p.pedestalWall)},
@@ -837,7 +895,7 @@ function compute(p){
       overturn_kNm:Math.round(maxOverturn.overturn_kNm),pass:passN,fail:failN}
   };
 
-  return {p:p,chart:chart,phi:phi,bvPhi:bvPhi,allow:allow,secs:secs,caseResults:caseResults,
+  return {p:p,secCount:secCount,chart:chart,phi:phi,bvPhi:bvPhi,allow:allow,secs:secs,caseResults:caseResults,
     ctrl:ctrl,maxOverturn:maxOverturn,maxSwl:maxSwl,rope:rope,luffCtrl:luffCtrl,cyl:cyl,
     chapters:chapters,appendix:appendix,passN:passN,failN:failN,model:model,
     kn:kn,tele:tele,stowed:st,luffThrust:luffThrust,daf:dafR,chartDetail:chartDetail,
@@ -867,7 +925,12 @@ function buildExcel(p,res,dateStr){
   ];
   sheets.push({name:'封面',rows:cover,widths:[110,260,110,220]});
   var paramRows=[xlRow([xlCell('参数','hdr'),xlCell('值','hdr')])];
-  Object.keys(DEFAULTS).forEach(function(k){ paramRows.push(xlRow([xlCell(k),xlCell(p[k])])); });
+  var effN1=effectiveSections(p),act1={};
+  sectionFields(effN1).forEach(function(fl){act1[fl[0]]=1;});
+  var allSec1={};sectionFields(8).forEach(function(fl){allSec1[fl[0]]=1;});
+  Object.keys(DEFAULTS).forEach(function(k){
+    if(allSec1[k]&&!act1[k])return;
+    paramRows.push(xlRow([xlCell(LABELS[k]||k),xlCell(p[k])])); });
   sheets.push({name:'参数',rows:paramRows,widths:[200,420]});
   res.chapters.forEach(function(ch){
     var rows=[xlRow([xlCell('类别','hdr'),xlCell('项目','hdr'),xlCell('公式','hdr'),
@@ -917,15 +980,20 @@ var XLSX_LIB=(typeof module==='object'&&module.exports)?require('./xlsx.js')
   :(typeof window!=='undefined'?window.HGDSJXlsx:null);
 function buildXlsxBook(p,res,dateStr){
   var params=[];
+  var effN=effectiveSections(p),actSec={};
+  sectionFields(effN).forEach(function(fl){actSec[fl[0]]=1;});
+  var allSec={};sectionFields(8).forEach(function(fl){allSec[fl[0]]=1;});
   Object.keys(DEFAULTS).forEach(function(k){
     if(k==='loadChart')return;
+    if(allSec[k]&&!actSec[k])return; // 只生成当前节数的每节参数行
     var label=LABELS[k]||k,unit='';
     var m=label.match(/[（(]([^）)]*)[）)]\s*$/);
     if(m&&/[a-zA-Z°²³⁴/]/.test(m[1])&&m[1].length<=12){unit=m[1];label=label.slice(0,m.index).trim();}
     var v=p[k];
     if(typeof v==='boolean')v=v?1:0;
     params.push({key:k,label:label+' ['+k+']',value:v,unit:unit,
-      note:typeof DEFAULTS[k]==='number'?'黄色可改，改后活公式重算':'',
+      note:k==='boomSections'?'总节数含主臂；Excel内改节数不增减行，改节数须回网页重新生成'
+        :(typeof DEFAULTS[k]==='number'?'黄色可改，改后活公式重算':''),
       gen:typeof DEFAULTS[k]!=='number'});
   });
   params.push({key:'tmaxGen',label:'变幅推力 Tmax 生成值 [tmaxGen]',value:Math.round(res.luffThrust),
@@ -956,16 +1024,19 @@ function buildXlsxBook(p,res,dateStr){
 // ---------- Node 导出（自检用） ----------
 if(typeof module==='object' && module.exports){
   module.exports={DEFAULTS:DEFAULTS,compute:compute,buildExcel:buildExcel,parseChart:parseChart,
-    parseChartStrict:parseChartStrict,validateParams:validateParams,buildXlsxBook:buildXlsxBook,
-    LABELS:LABELS};
+    parseChartStrict:parseChartStrict,validateParams:validateParams,validateWarnings:validateWarnings,
+    normalizeParams:normalizeParams,effectiveSections:effectiveSections,sectionFields:sectionFields,
+    buildXlsxBook:buildXlsxBook,LABELS:LABELS};
   return;
 }
 
 // ---------- 浏览器界面 ----------
 var $=function(id){return document.getElementById(id)};
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+var valueCache={};
 function fieldHtml(f){
-  var key=f[0],label=f[1],type=f[2],v=DEFAULTS[key];
+  var key=f[0],label=f[1],type=f[2];
+  var v=valueCache[key]!=null?valueCache[key]:DEFAULTS[key];
   if(type.indexOf('select:')===0){
     var opts=type.slice(7).split(',').map(function(o){
       var kv=o.split('=');return '<option value="'+kv[0]+'"'+(kv[0]===v?' selected':'')+'>'+kv[1]+'</option>';
@@ -976,7 +1047,8 @@ function fieldHtml(f){
     return '<label class="f">'+label+'<textarea id="p_'+key+'" data-key="'+key+'">'+esc(v)+'</textarea></label>';
   if(type==='text')
     return '<label class="f">'+label+'<input id="p_'+key+'" data-key="'+key+'" type="text" value="'+esc(v)+'"></label>';
-  return '<label class="f">'+label+'<input id="p_'+key+'" data-key="'+key+'" type="number" step="any" value="'+v+'"></label>';
+  var extra=key==='boomSections'?' min="2" max="8" step="1"':' step="any"';
+  return '<label class="f">'+label+'<input id="p_'+key+'" data-key="'+key+'" type="number"'+extra+' value="'+v+'"></label>';
 }
 function fillFields(){
   $('fProject').innerHTML=F_PROJECT.map(fieldHtml).join('');
@@ -986,16 +1058,37 @@ function fillFields(){
     return '<label><input type="checkbox" id="p_'+c[0]+'" data-key="'+c[0]+'"'+(DEFAULTS[c[0]]?' checked':'')+'>'+c[1]+'</label>';
   }).join('');
   $('fCommon').innerHTML=F_COMMON.map(fieldHtml).join('');
+  renderSectionFields();
   $('fAdv').innerHTML=F_ADV.map(function(g){
     return '<h3>'+g[0]+'</h3><div class="grid">'+g[1].map(fieldHtml).join('')
       +'</div><p class="note">'+g[2]+'</p>';
   }).join('');
 }
+function cacheDomValues(){
+  document.querySelectorAll('[data-key]').forEach(function(el){
+    valueCache[el.getAttribute('data-key')]=el.type==='checkbox'?el.checked:el.value;
+  });
+}
+function renderSectionFields(){
+  cacheDomValues();
+  var type=valueCache.craneType||DEFAULTS.craneType;
+  var n=effectiveSections({craneType:type,boomSections:valueCache.boomSections});
+  var tele=isTeleType(type);
+  var bs=$('p_boomSections');
+  if(bs){bs.disabled=!tele;bs.title=tele?'总节数含主臂，默认4':'直臂/折臂机型不适用伸缩节数';}
+  var box=$('fSections'); if(!box)return;
+  var title=tele?('各节臂参数（总节数 '+n+' 节含主臂，伸缩 '+(n-1)+' 节；模板值须按图纸核对）')
+    :(type==='straight'?'主臂参数（直臂机型，伸缩节数不适用）':'各节臂模板参数（折臂机型，伸缩节数不适用；前臂取伸二截面）');
+  box.innerHTML='<h3>'+title+'</h3><div class="grid">'
+    +sectionFields(n).map(fieldHtml).join('')+'</div>'
+    +'<p class="note">改总节数后各节参数行自动增减；新增节按截面逐节递减给模板默认值，减少节数时已填值保留、加回来恢复。'
+    +'小半径工况只校核根部半径+2m 以内的节（未伸出节不参与），推广到任意节数。</p>';
+}
 function collectRaw(){
   var p={};
   Object.keys(DEFAULTS).forEach(function(k){
     var el=$('p_'+k);
-    if(!el){ p[k]=DEFAULTS[k]; return; }
+    if(!el){ p[k]=valueCache[k]!=null?valueCache[k]:DEFAULTS[k]; return; }
     if(el.type==='checkbox') p[k]=el.checked;
     else p[k]=el.value;
   });
@@ -1017,11 +1110,14 @@ function showErrors(errors){
   box.innerHTML='<strong>参数校验未通过（'+errors.length+' 项），修正后自动重算；校验未通过不生成 Excel：</strong><ul>'
     +errors.map(function(e){return '<li>'+esc(e.msg)+'</li>';}).join('')+'</ul>';
 }
-function applyParams(p){
+function applyParams(pIn){
+  var p=normalizeParams(pIn); // 旧版 JSON 无 boomSections 时默认4节
+  Object.keys(DEFAULTS).forEach(function(k){ valueCache[k]=p[k]; });
   Object.keys(DEFAULTS).forEach(function(k){
-    var el=$('p_'+k); if(!el||p[k]==null) return;
+    var el=$('p_'+k); if(!el) return;
     if(el.type==='checkbox') el.checked=!!p[k]; else el.value=p[k];
   });
+  renderSectionFields();
 }
 var lastRes=null,lastP=null;
 function metric(k,v,bad){
@@ -1030,6 +1126,7 @@ function metric(k,v,bad){
 function renderSummary(p,res){
   $('metrics').innerHTML=
     metric('额定 SWL / 半径',p.swl+'t @ '+p.swlRadius+'m')
+    +(isTeleType(p.craneType)?metric('伸缩臂总节数（含主臂）',res.secCount+' 节（伸缩 '+(res.secCount-1)+' 节）'):'')
     +metric('控制工况',res.ctrl.swl_t+'t @ '+res.ctrl.radius_m+'m')
     +metric('最大利用率（'+res.ctrl.ctrlSection+'）',f(res.ctrl.maxUtil,2),res.ctrl.maxUtil>1)
     +metric('变幅缸最大推力',f(res.luffCtrl.Tmax_kN,0)+' kN')
@@ -1059,11 +1156,25 @@ function renderGA(p,res){
       +'<line x1="'+ox+'" y1="'+(oy+16+i*0)+'" x2="'+(ox+c.radius_m*s)+'" y2="'+(oy+16)+'" stroke="'+col+'" stroke-width="1" opacity=".45"/>'
       +'<text x="'+(ox+c.radius_m*s-14)+'" y="'+(oy+32)+'" fill="'+col+'" font-size="12">R'+c.radius_m+'</text>';
   });
+  // 最长工况臂架按节分段标注（节界按根部半径占工况半径比例）
+  var seg='';
+  if(isTeleType(p.craneType)&&res.secs.length>1){
+    var lc=res.caseResults.reduce(function(a,c){return c.radius_m>a.radius_m?c:a;},res.caseResults[0]);
+    var cosL=Math.min(0.98,Math.max(0.1,(lc.radius_m-0.4)/lc.boomLen_m));
+    var sinL=Math.sqrt(1-cosL*cosL);
+    res.secs.forEach(function(sec,i){
+      var fr=Math.min(1,Math.max(0,sec.root/lc.radius_m));
+      var bx=ox+(0.4+lc.boomLen_m*cosL*fr)*s, by=oy-(3.6+lc.boomLen_m*sinL*fr)*s;
+      seg+='<line x1="'+(bx-5)+'" y1="'+(by+8)+'" x2="'+(bx+5)+'" y2="'+(by-8)+'" stroke="#111827" stroke-width="2"/>'
+        +'<text x="'+(bx+7)+'" y="'+(by+16)+'" font-size="11" fill="#111827">'+sec.name+'</text>';
+    });
+    seg+='<text x="'+(ox+10)+'" y="24" font-size="13" fill="#111827" font-weight="600">伸缩臂总节数 '+res.secCount+' 节（含主臂）</text>';
+  }
   $('gaSvg').innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="侧视总布置示意">'
     +'<rect x="'+(ox-1.0*s)+'" y="'+(oy-2.6*s)+'" width="'+2.0*s+'" height="'+2.6*s+'" fill="#e3efe6" stroke="#14532d" stroke-width="2"/>'
     +'<line x1="16" y1="'+oy+'" x2="'+(W-16)+'" y2="'+oy+'" stroke="#44564c" stroke-width="2"/>'+g
     +'<text x="'+(ox-30)+'" y="'+(oy+16)+'" font-size="12" fill="#44564c">回转中心</text>'
-    +'<text x="'+(ox-1.0*s)+'" y="'+(oy-2.8*s)+'" font-size="12" fill="#44564c">基柱 Ø'+num(p.pedestalDia)+' · 支承滚道 Ø'+num(p.raceDia)+'</text></svg>';
+    +'<text x="'+(ox-1.0*s)+'" y="'+(oy-2.8*s)+'" font-size="12" fill="#44564c">基柱 Ø'+num(p.pedestalDia)+' · 支承滚道 Ø'+num(p.raceDia)+'</text>'+seg+'</svg>';
   // 载荷曲线
   var pts=res.chart.slice().sort(function(a,b){return a.radius_m-b.radius_m});
   var maxR=Math.max.apply(null,pts.map(function(c){return c.radius_m}))*1.15;
@@ -1128,18 +1239,27 @@ function renderFigures(p,res){
   $('fig4').innerHTML=svgWrap('<line x1="80" y1="240" x2="880" y2="240" stroke="'+ink+'"/>'+bars
     +'<text x="80" y="30" font-size="13" fill="'+ink+'">各工况倾覆力矩（橙色为最大）· 支承当量 M′ 见计算书</text>',
     '载荷与倾覆力矩示意');
-  // 图5 截面剖面（主臂箱型）
+  // 图5 截面剖面（主臂箱型 + 各节嵌套轮廓按 Zmax 缩放）
   var bw=Math.min(320,num(p.boomB)*0.45),bh=Math.min(230,num(p.boomH)*0.25);
   var tfT=Math.max(4,num(p.boomTfTop)*0.25),tfB=Math.max(4,num(p.boomTfBot)*0.25),tw2=Math.max(4,num(p.boomTw)*0.45);
   var x0=300,y0=35;
+  var nested=res.secs.map(function(sec,i){
+    if(i===0)return '';
+    var sc=sec.Z/res.secs[0].Z, w2=bw*sc, h2=bh*sc;
+    var nx=x0+(bw-w2)/2, ny=y0+bh-h2;
+    return '<rect x="'+nx+'" y="'+ny+'" width="'+w2+'" height="'+h2+'" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5"/>'
+      +'<text x="'+(nx+w2+6)+'" y="'+(ny+12)+'" font-size="11" fill="#b45309">'+sec.name+' Z'+sec.Z+'</text>';
+  }).join('');
   $('fig5').innerHTML=svgWrap(
     '<rect x="'+x0+'" y="'+y0+'" width="'+bw+'" height="'+tfT+'" fill="'+g+'"/>'
     +'<rect x="'+x0+'" y="'+(y0+bh-tfB)+'" width="'+bw+'" height="'+tfB+'" fill="'+g+'"/>'
     +'<rect x="'+x0+'" y="'+y0+'" width="'+tw2+'" height="'+bh+'" fill="#7fb08c"/>'
     +'<rect x="'+(x0+bw-tw2)+'" y="'+y0+'" width="'+tw2+'" height="'+bh+'" fill="#7fb08c"/>'
+    +nested
     +'<line x1="'+(x0-30)+'" y1="'+(y0+bh-res.boomSec.yc_mm*0.25)+'" x2="'+(x0+bw+30)+'" y2="'+(y0+bh-res.boomSec.yc_mm*0.25)+'" stroke="#b45309" stroke-dasharray="6"/>'
     +'<text x="'+(x0+bw+40)+'" y="'+(y0+bh-res.boomSec.yc_mm*0.25)+'" font-size="13" fill="#b45309">形心轴</text>'
-    +'<text x="'+x0+'" y="'+(y0+bh+28)+'" font-size="13" fill="'+ink+'">主臂箱 '+num(p.boomB)+'×'+num(p.boomH)+' 翼缘 '+num(p.boomTfTop)+'/'+num(p.boomTfBot)+' 腹板 '+num(p.boomTw)+'</text>'
+    +'<text x="'+x0+'" y="'+(y0+bh+28)+'" font-size="13" fill="'+ink+'">主臂箱 '+num(p.boomB)+'×'+num(p.boomH)+' 翼缘 '+num(p.boomTfTop)+'/'+num(p.boomTfBot)+' 腹板 '+num(p.boomTw)
+    +(isTeleType(p.craneType)?' · 共 '+res.secCount+' 节（含主臂），虚线为各伸缩节嵌套轮廓':'')+'</text>'
     +'<text x="'+x0+'" y="'+(y0+bh+52)+'" font-size="13" fill="'+ink+'">A='+f(res.boomSec.A_mm2/100,0)+'cm² I='+f(res.boomSec.I_mm4/1e9,2)+'×10⁹mm⁴ Wmin='+f(res.boomSec.Wmin_mm3/1e6,2)+'×10⁶mm³</text>',
     '截面剖面示意');
   // 图6 搁置状态
@@ -1170,6 +1290,7 @@ function renderBook(p,res){
     +'<div class="meta">项目/船名：'+esc(p.project)+' · 编号：'+esc(p.docNo)+' · 版本：'+esc(p.version)+' · 日期：'+dateStr+'</div>'
     +'<div class="meta">编制：'+esc(p.author||'—')+'　校对：'+esc(p.checker||'—')+'　审核：'+esc(p.approver||'—')+'</div>'
     +'<div class="meta">载荷表：'+res.chart.map(function(c){return c.swl_t+'t@'+c.radius_m+'m'}).join(' / ')
+    +(isTeleType(p.craneType)?' · 伸缩臂总节数 '+res.secCount+' 节（含主臂）':'')
     +' · '+(p.seaArea==='offshore'?'近海':'港区遮蔽')+' · Hs='+p.hs+'m</div></div>'
     +'<div class="toc"><strong>目录</strong><ol><li>总体与机构</li><li>结构与零件</li><li>搁置状态</li><li>附录</li></ol></div>';
   res.chapters.forEach(function(ch){
@@ -1196,8 +1317,15 @@ function renderBook(p,res){
   $('book').innerHTML=h;
 }
 function run(){
-  var errors=validateParams(collectRaw());
+  var raw=collectRaw();
+  var errors=validateParams(raw);
+  var warnings=errors.length?[]:validateWarnings(collect());
   showErrors(errors);
+  var wb=$('warnBox');
+  if(wb){ if(warnings.length){wb.style.display='block';
+      wb.innerHTML='<strong>警告（不拦截计算）：</strong><ul>'
+        +warnings.map(function(m){return '<li>'+esc(m)+'</li>';}).join('')+'</ul>';}
+    else{wb.style.display='none';wb.innerHTML='';} }
   lastP=collect();
   if(errors.length){
     var vl=$('verdictLine');vl.className='bad';
@@ -1223,7 +1351,9 @@ function todayStr(){
 }
 fillFields();
 var timer=null;
-document.addEventListener('input',function(){
+document.addEventListener('input',function(ev){
+  var k=ev.target&&ev.target.getAttribute&&ev.target.getAttribute('data-key');
+  if(k==='craneType'||k==='boomSections')renderSectionFields();
   clearTimeout(timer); timer=setTimeout(run,300);
 });
 $('btnRefresh').onclick=run;

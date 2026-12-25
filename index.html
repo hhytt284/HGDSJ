@@ -20,8 +20,9 @@
   <h3>③ 作业条件与专项</h3>
   <div class="grid" id="fCond"></div>
   <div class="checks" id="fChecks"></div>
-  <p class="note">载荷表每行一个工况，格式「半径m,SWL t」，半径从小到大、SWL 不递增，逐行校核，控制工况取臂架利用率最大者。参数带中文校验（正数/范围/杆径&lt;缸径/Rmin&lt;Rmax 等），填错标红报错且不生成 Excel。改参数后自动重算（约 0.3 秒）。Excel 为真 .xlsx：参数表黄色单元格可改，各章关键结果与结论活公式联动重算。</p>
+  <p class="note">伸缩吊在项目信息里填「伸缩臂总节数（含主臂）」默认4节（主臂+3节伸缩）、范围2~8，常用参数里各节参数行随节数增减；直臂/折臂不适用。载荷表每行一个工况，格式「半径m,SWL t」，半径从小到大、SWL 不递增，逐行校核，控制工况取臂架利用率最大者。参数带中文校验（正数/范围/杆径&lt;缸径/Rmin&lt;Rmax 等），填错标红报错且不生成 Excel。改参数后自动重算（约 0.3 秒）。Excel 为真 .xlsx：参数表黄色单元格可改，各章关键结果与结论活公式联动重算。</p>
   <div id="errBox" class="errbox" style="display:none"></div>
+  <div id="warnBox" class="warnbox" style="display:none"></div>
   <div class="btnrow">
     <button id="btnExcel" class="primary">生成 Excel 计算书</button>
     <button id="btnRefresh">刷新预览摘要</button>
@@ -40,6 +41,7 @@
   <summary>常用参数（黄色警示：最可能与真实吊机不符，建议按图纸核对）</summary>
   <p class="note">吊钩索具重、倍率、钢丝绳、油缸、回转支承、材料与各节臂/基柱截面都在这里。默认值是 3T22M 参考算例加强后口径（伸二翼缘+3mm、伸一+2mm、32mm 绳），换项目务必逐项核对。</p>
   <div class="grid" id="fCommon"></div>
+  <div id="fSections"></div>
 </details>
 
 <details class="card" id="advCard">

@@ -110,5 +110,27 @@ var res2=app.compute(Object.assign({},app.DEFAULTS,{chkPersonnel:true,chkSubsea:
 var bytes2=app.buildXlsxBook(Object.assign({},app.DEFAULTS,{chkPersonnel:true,chkSubsea:true,chkAHC:true}),res2,'2026-12-25');
 ok(bytes2.length>20000,'xlsx with specials size');
 
+// ---- 节数：参数行数随节数变，活公式引用对应节 ----
+function paramSheetFor(nSec){
+  var pp=Object.assign({},app.DEFAULTS,{boomSections:nSec});
+  var rr=app.compute(pp);
+  var bb=app.buildXlsxBook(pp,rr,'2026-12-25');
+  var ff=unzip(bb);
+  var kk=Object.keys(ff).filter(function(x){return /worksheets\/sheet\d+\.xml/.test(x);});
+  var paramXml=null,ch2Xml=null;
+  kk.forEach(function(x){ if(ff[x].indexOf('boomSections')>0)paramXml=ff[x];
+    if(ff[x].indexOf('臂架强度')>0)ch2Xml=ff[x]; });
+  return {files:ff,param:paramXml,ch2:ch2Xml,res:rr,bytes:bb};
+}
+var s2=paramSheetFor(2),s4=paramSheetFor(4),s8=paramSheetFor(8);
+ok(!!s2.param&&!!s8.param,'section param sheet found');
+ok(s2.param.indexOf('[ix1]')>0&&s2.param.indexOf('[ix2]')<0,'2 sections params only main+1');
+ok(s4.param.indexOf('[ix3]')>0&&s4.param.indexOf('[ix4]')<0,'4 sections params main+3');
+ok(s8.param.indexOf('[ix7]')>0,'8 sections params up to ix7');
+ok(s8.bytes.length>s2.bytes.length,'xlsx grows with sections');
+ok(s2.ch2.indexOf('伸二臂')<0,'2 sections ch2 no section2 rows');
+ok(s8.ch2.indexOf('伸四臂')>0,'8 sections ch2 has section4 rows (sec7 root beyond radius, not participating)');
+ok(s4.param.indexOf('回网页重新生成')>0,'boomSections note regenerate');
+
 console.log('export: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);
