@@ -149,11 +149,11 @@ ok(res.appendix.pending.join('').indexOf('规范版本确认')>=0,'pending norm 
 ok(res.appendix.pending.join('').indexOf('CCS 3.2.11.1')>=0,'pending stowed diff');
 
 // ---- 回转支承选型导出 ----
-ok(param.indexOf('bearingModelGen')>0&&param.indexOf('011.60.2000')>0,'xlsx param selected bearing model');
+ok(param.indexOf('bearingModelGen')>0&&param.indexOf('013.60.2000')>0,'xlsx param selected bearing model');
 ok(param.indexOf('bearingC0aGen')>0&&param.indexOf('改载荷回网页重选')>0,'xlsx bearing gen rows + note');
 var ch4Xml=chSheets[2];
 ok(ch4Xml.indexOf('载荷谱')>0&&ch4Xml.indexOf('支承滚道承载校核')>0,'xlsx ch4 spectrum + bearing check');
-ok(ch4Xml.indexOf('011.60.2000')>0,'xlsx ch4 selected model');
+ok(ch4Xml.indexOf('013.60.2000')>0,'xlsx ch4 selected model');
 // 承载利用率活公式求值 ≈ 计算核心
 var utilRowF=null;
 ch4Xml.split('<row').forEach(function(seg){
