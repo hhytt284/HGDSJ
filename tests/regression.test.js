@@ -210,7 +210,7 @@ var secHeads=r.bookChapters[2].blocks.filter(function(b){return b.type==='headin
 var usedSecs=r.caseResults.reduce(function(a,c){return a+c.sections.length},0);
 ok(secHeads.length===usedSecs,'book section subsections = used sections ('+secHeads.length+'='+usedSecs+')');
 var figBlocks=[];r.bookChapters.forEach(function(c){c.blocks.forEach(function(b){if(b.type==='fig')figBlocks.push(b.fig)});});
-ok(figBlocks.filter(function(x){return x==='section'}).length===usedSecs,'book section figs per used section');
+ok(figBlocks.filter(function(x){return x==='section'}).length===usedSecs+r.sectionSelection.result.sections.filter(function(x){return !!x;}).length,'book section figs per used section + selection figs');
 ok(figBlocks.filter(function(x){return x==='boomSide'}).length===r.chart.length,'book boom side figs per case');
 ['luffGeo','cylForce','pedestal','earPin','stowed'].forEach(function(k){
   ok(figBlocks.indexOf(k)>=0,'book fig '+k);});
@@ -342,6 +342,70 @@ ok(rSel.appendix.pending.join('').indexOf('013.40.2000')>=0,'pending 013.40.2000
   var txt=JSON.stringify(rr.chapters);
   ok(txt.indexOf('NaN')<0&&txt.indexOf('Infinity')<0,'no NaN/Infinity '+tc[0]+'/'+tc[1]);
 });
+
+// ---- 臂架截面自动选型 ----
+var oct=C.octBoxSection({b_mm:700,h_mm:912,tf_mm:16,tw_mm:10});
+approx(oct.I_mm4/1e9,4.467,0.02,'oct box Ix');approx(oct.W_mm3/1e6,9.80,0.05,'oct box W');
+ok(JSON.stringify(app.parsePlateSeries('6,8,10,12'))==='[6,8,10,12]','parse plate series');
+var rSec=app.compute(app.DEFAULTS),sel=rSec.sectionSelection;
+ok(sel.mode==='manual'&&!sel.applied&&sel.result.ok,'section selection manual preview ok');
+ok(rSec.passN===56&&rSec.failN===0,'section preview keeps 56/0');
+approx(rSec.ctrl.maxUtil,0.838,0.002,'section preview util no drift');
+var selSecs=sel.result.sections;
+ok(selSecs.length===4&&selSecs.every(function(x){return x&&x.util<=0.85;}),'default selection util<=0.85 all sections');
+ok(selSecs[0].h_mm>=900&&selSecs[0].h_mm<=1150,'default main h 900-1150 got '+selSecs[0].h_mm);
+ok(selSecs.every(function(x){return [6,8,10,12,14,16,20,25,30].indexOf(x.tf_mm)>=0
+  &&[6,8,10,12,14,16,20,25,30].indexOf(x.tw_mm)>=0&&x.tf_mm>=x.tw_mm;}),'selection plates from standard series');
+for(var si2=1;si2<selSecs.length;si2++){
+  ok(selSecs[si2].b_mm+60<=selSecs[si2-1].b_mm-2*selSecs[si2-1].tw_mm
+    &&selSecs[si2].h_mm+60<=selSecs[si2-1].h_mm-2*selSecs[si2-1].tf_mm,
+    'nesting gap section '+si2);
+  ok(selSecs[si2].b_mm<selSecs[si2-1].b_mm&&selSecs[si2].h_mm<selSecs[si2-1].h_mm,
+    'sections decreasing '+si2);
+  ok(selSecs[si2].sliderPressure_MPa<=20,'slider pressure section '+si2);
+}
+ok(sel.result.totalWeight_kg>3000&&sel.result.totalWeight_kg<7000,'selection total steel weight sane');
+ok(rSec.model.sectionSelection.ok&&rSec.model.boomSections[0].b_mm>0
+  &&rSec.model.sectionSelection.sections[0].tf_mm===selSecs[0].tf_mm,'model export selection dims');
+// 自动模式同步强度计算且达标
+var rAuto=app.compute(Object.assign({},app.DEFAULTS,{secSelMode:'auto'}));
+ok(rAuto.sectionSelection.applied&&rAuto.failN===0,'auto selection applied 0 fail');
+ok(rAuto.ctrl.maxUtil<=0.85,'auto max util<=0.85 got '+rAuto.ctrl.maxUtil);
+approx(rAuto.secs[0].Ix,selSecs[0].Ix_mm4,1,'auto main Ix synced');
+ok(rAuto.effBoom.b===selSecs[0].b_mm&&rAuto.effBoom.h===selSecs[0].h_mm,'auto effBoom synced');
+// 应用选型结果（模拟一键应用写回手动参数）
+var appliedP=Object.assign({},app.DEFAULTS);
+selSecs.forEach(function(x){var k=['Main','1','2','3'][x.index];
+  appliedP['ix'+k]=+(x.Ix_mm4/1e9).toFixed(4);appliedP['z'+k]=x.Z_mm;
+  if(x.index>0)appliedP['add'+k]=0;appliedP['self'+k]=+x.selfMomentAtRmax_kNm.toFixed(1);});
+var rApplied=app.compute(appliedP);
+ok(rApplied.failN===0&&rApplied.ctrl.maxUtil<=0.85,'applied selection util ok');
+// 小载荷选小截面、大载荷选大截面
+var rSmall=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,3\n10,2\n15,1',swl:1,swlRadius:15,rMax:15}));
+ok(rSmall.sectionSelection.result.ok
+  &&rSmall.sectionSelection.result.sections[0].h_mm<selSecs[0].h_mm,'small load smaller section');
+var rBig=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,30\n15,16\n22,6',swl:6}));
+ok(!rBig.sectionSelection.result.ok||rBig.sectionSelection.result.sections[0].h_mm>selSecs[0].h_mm,
+  'big load bigger section or infeasible reported');
+// 无解提示不硬凑
+var rNo=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,60\n15,40\n22,20'}));
+ok(!rNo.sectionSelection.result.ok&&rNo.sectionSelection.result.failures.length>0
+  &&rNo.sectionSelection.result.failures[0].suggestion.length>0,'infeasible reported with suggestion');
+var rNoAuto=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,60\n15,40\n22,20',secSelMode:'auto'}));
+ok(!rNoAuto.sectionSelection.applied,'infeasible auto falls back to template');
+// 校验：板厚系列/宽高比/目标利用率
+ok(app.validateParams(Object.assign({},app.DEFAULTS,{secPlateSeries:'abc'})).length>0,'validate plate series');
+ok(app.validateParams(Object.assign({},app.DEFAULTS,{secAspectMin:0.95,secAspectMax:0.9})).length>0,'validate aspect range');
+ok(app.validateParams(Object.assign({},app.DEFAULTS,{secTargetUtil:1.2})).length>0,'validate target util');
+ok(app.validateParams(Object.assign({},app.DEFAULTS,{secSelMode:'auto'})).length===0,'validate auto mode clean');
+// 旧 JSON 无选型字段默认手动
+var oldSec=Object.assign({},app.DEFAULTS);delete oldSec.secSelMode;delete oldSec.secTargetUtil;
+ok(app.compute(oldSec).sectionSelection.mode==='manual','old JSON section mode manual');
+// 第3章选型小节
+var ch3Text=JSON.stringify(rSec.bookChapters[2]);
+ok(ch3Text.indexOf('臂架截面自动选型')>=0&&ch3Text.indexOf(selSecs[0].b_mm+'×'+selSecs[0].h_mm)>=0,
+  'book ch3 selection subsection');
+ok(rSec.appendix.normMap.some(function(x){return x[0].indexOf('截面自动选型')>=0;}),'normMap section selection row');
 
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

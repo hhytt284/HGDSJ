@@ -21,6 +21,10 @@ var DEFAULTS = {
   cylCount:2, designPressure:25, bore:220, rod:160,
   raceDia:2000, slewGearType:'013', slewBearingMode:'auto', slewBearingModel:'013.60.2000', slewSync:true,
   material:'AH36', fy:355, boomWeight:115, craneMass:19,
+  secSelMode:'manual', // 臂架截面选型：manual 手动填 Ix 模板值（默认，结论不变）/ auto 自动选 b/h/板厚
+  secTargetUtil:0.85, secAspectMin:0.65, secAspectMax:0.90, secStep:10,
+  secGap:30, secOverlapRatio:0.25, secMinPlate:6, secPlateSeries:'6,8,10,12,14,16,20,25,30',
+  secHMin:300, secHMax:1600, secSelfFactor:1.35, secSliderWidthRatio:0.4, secChamferRatio:0.18,
   ixMain:4.90, zMain:456, selfMain:380, rootMain:0,
   ix1:2.61, z1:399, add1:2, self1:430, root1:4.5,
   ix2:1.313, z2:362, add2:3, self2:240, root2:8.5,
@@ -224,6 +228,7 @@ var F_COMMON = [
   ['slewSync','所选支承同步螺栓/齿轮参数（第6/11章引用）','checkbox'],
   ['raceDia','回转支承滚道直径 (mm，未同步/无满足型号时)','number'],
   ['material','材料牌号','select:Q355=Q355,AH36=AH36,Q460=Q460,Q690=Q690'],['fy','材料屈服强度 (MPa)','number'],
+  ['secSelMode','臂架截面选型方式','select:manual=手动填各节 Ix（默认）,auto=按载荷自动选截面尺寸/板厚'],
   ['boomWeight','臂架总重 (kN)','number'],['craneMass','整机质量 (t)','number'],
   ['pedestalDia','基柱筒体外径 (mm)','number'],['pedestalWall','基柱筒体壁厚 (mm)','number']
 ];
@@ -293,7 +298,16 @@ var F_ADV = [
   ['10 · 专项（勾选后判定）', [
     ['personnelTotal','载人实际总重 (t，含吊篮人员)','number'],
     ['ctLoad','恒张力载荷 (t)','number'],['ctSpeed','补偿速度 (m/s)','number'],['ctEta','恒张力效率','number']],
-   '基本参数区勾选载人/水下/恒张力后，本组参数参与判定：载人上限 50%SWL、绳系数下限 MAX(2×要求,8)；水下上限 K(SWL+q上)−q下；恒张力功率 T·v/η 初筛。']
+   '基本参数区勾选载人/水下/恒张力后，本组参数参与判定：载人上限 50%SWL、绳系数下限 MAX(2×要求,8)；水下上限 K(SWL+q上)−q下；恒张力功率 T·v/η 初筛。'],
+  ['11 · 臂架截面选型约束', [
+    ['secTargetUtil','目标利用率上限','number'],['secAspectMin','截面宽高比下限 b/h','number'],
+    ['secAspectMax','截面宽高比上限 b/h','number'],['secStep','截面尺寸步进 (mm)','number'],
+    ['secGap','节间单边间隙含滑块 (mm)','number'],['secOverlapRatio','搭接长度比例（搭接/节长）','number'],
+    ['secMinPlate','最小板厚 (mm)','number'],['secPlateSeries','标准板厚系列 (mm，逗号分隔)','text'],
+    ['secHMin','截面高下限 (mm)','number'],['secHMax','截面高上限 (mm)','number'],
+    ['secSelfFactor','自重附件系数（加强/附件/油缸分摊）','number'],
+    ['secSliderWidthRatio','滑块宽占内节宽比','number'],['secChamferRatio','八边形切角比（切角边/min(b,h)）','number']],
+   '选型逐节搜索八边形箱形截面宽 b/高 h/翼缘厚 tf/腹板厚 tw（斜板厚=腹板厚），约束：弯曲+轴向+剪切利用率≤目标、翼缘/腹板局部屈曲临界≥fy、滑块比压≤许用、内节套入外节内腔留间隙、板厚取标准规格，目标总重最轻。默认手动模式只预览选型结果不改变计算结论；切自动模式或点「应用选型结果」后各节 Ix/Z/自重弯矩同步选出尺寸。初步选型未含侧向稳定/扭转/焊缝/疲劳，定版须图纸与 FEA 复核。']
 ];
 
 // ---------- 工具 ----------
@@ -403,13 +417,22 @@ function parseChartStrict(text){
   }
   return {rows:rows,errors:errors};
 }
+// 标准板厚系列解析："6,8,10" -> [6,8,10]（去重升序）；非法返回空数组
+function parsePlateSeries(text){
+  var out=[];
+  String(text==null?'':text).split(/[,，\s]+/).forEach(function(t){
+    if(!t)return; var v=parseFloat(t);
+    if(isFinite(v)&&v>0&&out.indexOf(v)<0)out.push(v);
+  });
+  return out.sort(function(a,b){return a-b;});
+}
 // 参数中文校验：p 为原始值对象（数字字段可为字符串），返回 [{key,msg}]
 function validateParams(pIn){
   var p=normalizeParams(pIn); // 缺失字段补默认值（旧版 JSON），空字符串仍报错
   var errors=[];
   function lab(k){return LABELS[k]||k;}
   function val(k){var v=p[k];return typeof v==='number'?v:parseFloat(v);}
-  var NONNEG={extraWeight:1,hs:1,add1:1,add2:1,add3:1,add4:1,add5:1,add6:1,add7:1,root1:1,root2:1,root3:1,root4:1,root5:1,root6:1,root7:1,luffManualT:1,heel:1,trim:1,stowAVert:1,stowAHoriz:1,stowTilt:1,rootMain:1,alphaMin:1};
+  var NONNEG={extraWeight:1,hs:1,add1:1,add2:1,add3:1,add4:1,add5:1,add6:1,add7:1,root1:1,root2:1,root3:1,root4:1,root5:1,root6:1,root7:1,luffManualT:1,heel:1,trim:1,stowAVert:1,stowAHoriz:1,stowTilt:1,rootMain:1,alphaMin:1,secGap:1,secChamferRatio:1};
   var ANYNUM={rodPerp:1,baseX:1,baseY:1,jibAng:1};
   var INTS={falls:1,layers:1,guides:1,cylCount:1,boltN:1,driveCount:1,motorCount:1,pumpCount:1,
     ringTeeth:1,pinionTeeth:1,pinPlanes:1,pinPlates:1};
@@ -461,7 +484,11 @@ function validateParams(pIn){
    ['kSimulPower',0.01,1],['kSimulFlow',0.01,1],['shellKnockdown',0.01,1],
    ['slewFs',1,3],['gearboxSF',1,3],['bearingSfReq',0.5,5],['ropeSfReq',1,15],
    ['diameterRatio',5,60],['falls',1,20],['layers',1,12],['guides',1,20],
-   ['stowAVert',0,3],['stowAHoriz',0,3],['windC',0.1,3],['stowC',0.1,3]
+   ['stowAVert',0,3],['stowAHoriz',0,3],['windC',0.1,3],['stowC',0.1,3],
+   ['secTargetUtil',0.3,1],['secAspectMin',0.3,1.2],['secAspectMax',0.3,1.5],
+   ['secStep',1,100],['secGap',0,200],['secOverlapRatio',0.05,0.6],
+   ['secMinPlate',3,60],['secHMin',100,3000],['secHMax',200,4000],
+   ['secSelfFactor',1,3],['secSliderWidthRatio',0.05,1],['secChamferRatio',0,0.45]
   ].forEach(function(rg){
     chk(v(rg[0])>=rg[1]&&v(rg[0])<=rg[2],rg[0],lab(rg[0])+'：应在 '+rg[1]+'~'+rg[2]+' 之间（当前 '+v(rg[0])+'，请核对单位/数量级）');
   });
@@ -472,6 +499,16 @@ function validateParams(pIn){
    ['frictionModel',['rolling','simple'],'回转摩擦模型']].forEach(function(en){
     if(en[1].indexOf(p[en[0]])<0)errors.push({key:en[0],msg:en[2]+'「'+p[en[0]]+'」不在可选范围内（'+en[1].join('/')+'），请重选'});
   });
+  if(p.secSelMode!=null&&p.secSelMode!=='manual'&&p.secSelMode!=='auto')
+    errors.push({key:'secSelMode',msg:'臂架截面选型方式须为手动填 Ix 或按载荷自动选型'});
+  chk(v('secAspectMin')<v('secAspectMax'),'secAspectMin','截面宽高比下限须小于上限（'+v('secAspectMin')+' ≥ '+v('secAspectMax')+'）');
+  chk(v('secHMin')<v('secHMax'),'secHMin','截面高下限须小于上限（'+v('secHMin')+' ≥ '+v('secHMax')+'mm）');
+  var platesChk=parsePlateSeries(p.secPlateSeries);
+  if(!platesChk.length||platesChk.some(function(t){return t<3||t>80;}))
+    errors.push({key:'secPlateSeries',msg:'标准板厚系列格式错误：「'+(p.secPlateSeries||'（空）')
+      +'」，应为逗号分隔的板厚如 6,8,10,12,14,16,20,25,30（单值 3~80mm）'});
+  else if(!platesChk.some(function(t){return t>=v('secMinPlate');}))
+    errors.push({key:'secPlateSeries',msg:'标准板厚系列中没有 ≥ 最小板厚 '+v('secMinPlate')+'mm 的规格，请补规格或调小最小板厚'});
   if(p.slewGearType!=null&&p.slewGearType!=='013'&&p.slewGearType!=='011')
     errors.push({key:'slewGearType',msg:'回转支承齿型须为 013 内齿或 011 外齿'});
   if(p.slewBearingMode!=null&&p.slewBearingMode!=='auto'&&p.slewBearingMode!=='manual')
@@ -517,6 +554,73 @@ function compute(pIn){
   var isTele=(type==='telescopic'||type==='knuckleTelescopic');
   var isKnuckle=(type==='knuckle'||type==='knuckleTelescopic');
   var activeSecs = type==='straight' ? [secs[0]] : secs;
+
+  // ---------- 臂架截面自动选型（预览始终算；auto 模式同步到强度计算） ----------
+  var boomLenRmax=Math.max(10.5,rMax+0.6);
+  var secLen=isTele?boomLenRmax/(secCount-(secCount-1)*num(p.secOverlapRatio,0.25))
+    :(type==='straight'?boomLenRmax:0);
+  var overlapSel=isTele?num(p.secOverlapRatio,0.25)*secLen:num(p.sliderOverlap);
+  var selMembers;
+  if(isKnuckle&&type==='knuckle'){
+    var maxSwl0=chart.slice().sort(function(a,b){return b.swl_t-a.swl_t})[0];
+    var kn0=C.knuckle({phi:phi,swl_t:maxSwl0.swl_t,hook_t:hook,mainLen_m:num(p.mainLen),
+      jibLen_m:num(p.jibLen),mainAngle_deg:num(p.mainAng),jibAngle_deg:num(p.jibAng),
+      knuckleArm_m:num(p.knuckleArm),jibWeight_kN:num(p.jibWeight),mainWeight_kN:num(p.mainWeight),
+      jibIx_mm4:secs[2].Ix,jibZ_mm:secs[2].Z,mainIx_mm4:secs[0].Ix,mainZ_mm:secs[0].Z});
+    var knQ=phi*(maxSwl0.swl_t+hook)*9.81;
+    selMembers=[
+      {name:'主臂',index:0,root_m:0,cgRadius_m:0,cgDist_m:0,length_m:num(p.mainLen),slider:false,
+       cases:[{label:maxSwl0.swl_t+'t 折臂根部',Q_kN:knQ,lever_m:0,scale:1,sinAlpha:1,used:true,
+         fixedMoment_kNm:kn0.mainMoment_kNm}]},
+      {name:'前臂',index:2,root_m:0,cgRadius_m:0,cgDist_m:0,length_m:num(p.jibLen),slider:false,
+       cases:[{label:maxSwl0.swl_t+'t 折臂铰点',Q_kN:knQ,lever_m:0,scale:1,sinAlpha:1,used:true,
+         fixedMoment_kNm:kn0.knuckleMoment_kNm}]}
+    ];
+  }else{
+    selMembers=activeSecs.map(function(sec,i){
+      var nextRoot=i<activeSecs.length-1?activeSecs[i+1].root:rMax;
+      var cgR=(sec.root+nextRoot)/2;
+      var cases=chart.map(function(c){
+        var bl=Math.max(10.5,c.radius_m+0.6);
+        var cosA=Math.min(0.98,Math.max(0.1,(c.radius_m-0.4)/bl));
+        return {label:c.swl_t+'t@'+c.radius_m+'m',
+          Q_kN:phi*(c.swl_t+hook)*9.81,lever_m:Math.max(0,c.radius_m-sec.root),
+          scale:Math.pow(Math.min(c.radius_m,rMax)/rMax,1.15),
+          sinAlpha:Math.sqrt(1-cosA*cosA),used:c.radius_m-sec.root>2};
+      });
+      if(!cases.some(function(c){return c.used;}))cases[cases.length-1].used=true;
+      return {name:sec.name,index:sec.index,root_m:sec.root,cgRadius_m:cgR,
+        cgDist_m:cgR-sec.root,length_m:secLen,slider:isTele&&i>0,cases:cases};
+    });
+  }
+  var secSelResult=C.selectBoomSections({members:selMembers,allow_MPa:allow,fy_MPa:num(p.fy),
+    targetUtil:num(p.secTargetUtil,0.85),aspectMin:num(p.secAspectMin,0.65),
+    aspectMax:num(p.secAspectMax,0.90),step_mm:Math.max(1,num(p.secStep,10)),
+    gap_mm:num(p.secGap,30),overlap_m:overlapSel,minPlate_mm:num(p.secMinPlate,6),
+    plates:parsePlateSeries(p.secPlateSeries),hMin_mm:num(p.secHMin,300),
+    hMax_mm:num(p.secHMax,1600),selfFactor:num(p.secSelfFactor,1.35),
+    sliderLen_mm:num(p.sliderLen),sliderWidthRatio:num(p.secSliderWidthRatio,0.4),
+    sliderAllow_MPa:num(p.sliderAllow),chamferRatio:num(p.secChamferRatio,0.18)});
+  var templateIxList=secs.map(function(x){return x.Ix;});
+  var secSelApplied=(p.secSelMode==='auto'&&secSelResult.ok);
+  if(secSelApplied){
+    secSelResult.sections.forEach(function(sel){
+      if(!sel)return;
+      var old=secs[sel.index];
+      secs[sel.index]={name:old.name,index:old.index,Ix:sel.Ix_mm4,Z:sel.Z_mm,
+        self22:type==='knuckle'?old.self22:sel.selfMomentAtRmax_kNm,
+        root:old.root,geom:sel};
+    });
+    activeSecs=type==='straight'?[secs[0]]:secs;
+  }
+  var effBoom=(secSelApplied&&secs[0].geom)
+    ?{b:secs[0].geom.b_mm,h:secs[0].geom.h_mm,tfTop:secs[0].geom.tf_mm,
+      tfBot:secs[0].geom.tf_mm,tw:secs[0].geom.tw_mm,source:'截面选型'}
+    :{b:num(p.boomB),h:num(p.boomH),tfTop:num(p.boomTfTop),tfBot:num(p.boomTfBot),
+      tw:num(p.boomTw),source:'模板参数'};
+  var secSelInfo={mode:p.secSelMode||'manual',applied:secSelApplied,result:secSelResult,
+    sectionLength_m:secLen,overlap_m:overlapSel,
+    templateIx:templateIxList};
 
   // 逐工况臂架校核 + 倾覆力矩
   var caseResults=chart.map(function(c){
@@ -694,8 +798,12 @@ function compute(pIn){
     shearArea_mm2:towerSec.webArea_mm2,allow_MPa:allow});
   var towerBuck=C.columnBuckling({mu:num(p.towerMu),L_mm:num(p.towerL),r_mm:towerSec.r_mm,
     fy_MPa:num(p.fy),allow_MPa:allow});
-  var boomSec=C.boxSection({b_mm:num(p.boomB),h_mm:num(p.boomH),
-    tfTop_mm:num(p.boomTfTop),tfBot_mm:num(p.boomTfBot),tw_mm:num(p.boomTw)});
+  var boomSec=secSelApplied&&secs[0].geom
+    ?{A_mm2:secs[0].geom.A_mm2,I_mm4:secs[0].geom.Ix_mm4,Wmin_mm3:secs[0].geom.W_mm3,
+      yc_mm:secs[0].geom.h_mm/2,r_mm:Math.sqrt(secs[0].geom.Ix_mm4/secs[0].geom.A_mm2),
+      webArea_mm2:2*secs[0].geom.webHeight_mm*secs[0].geom.tw_mm}
+    :C.boxSection({b_mm:effBoom.b,h_mm:effBoom.h,
+      tfTop_mm:effBoom.tfTop,tfBot_mm:effBoom.tfBot,tw_mm:effBoom.tw});
   var ctrlAlphaCos=Math.min(0.98,Math.max(0.1,(ctrl.radius_m-0.4)/ctrl.boomLen_m));
   var ctrlAlphaSin=Math.sqrt(1-ctrlAlphaCos*ctrlAlphaCos);
   var boomAxial=phi*(ctrl.swl_t+hook)*9.81/Math.max(ctrlAlphaSin,0.2);
@@ -1014,9 +1122,9 @@ function compute(pIn){
   ch2.push(row('塔身','塔身整体屈曲','λ=μL/r='+f(towerBuck.lambda,1)+'，折减后许用 '+f(towerBuck.allowBuckling_MPa,0)+'MPa',
     f(towerComb.sigma_MPa,0),'MPa',towerComb.sigma_MPa<=towerBuck.allowBuckling_MPa?'满足':'不满足',
     towerComb.sigma_MPa<=towerBuck.allowBuckling_MPa));
-  ch2.push(row('主臂截面','主臂箱型截面几何','箱 '+num(p.boomB)+'×'+num(p.boomH)+' 翼缘 '+num(p.boomTfTop)+'/'+num(p.boomTfBot)
-    +'，形心偏移 yc='+f(boomSec.yc_mm,0)+'mm，Wmin='+f(boomSec.Wmin_mm3/1e6,2)+'×10⁶mm³',
-    f(boomSec.I_mm4/1e9,2),'1e9 mm⁴','模板截面',null));
+  ch2.push(row('主臂截面','主臂箱型截面几何','箱 '+effBoom.b+'×'+effBoom.h+' 翼缘 '+effBoom.tfTop+'/'+effBoom.tfBot
+    +' 腹板 '+effBoom.tw+'（'+effBoom.source+'），形心偏移 yc='+f(boomSec.yc_mm,0)+'mm，Wmin='+f(boomSec.Wmin_mm3/1e6,2)+'×10⁶mm³',
+    f(boomSec.I_mm4/1e9,2),'1e9 mm⁴',effBoom.source,null));
   ch2.push(row('主臂截面','主臂组合应力 σcp','轴力 '+f(boomAxial,0)+'kN+弯矩+剪力，利用率 '+f(boomComb.util,2),
     f(boomComb.sigmaCp_MPa,0),'MPa',boomComb.pass?'满足':'不满足',boomComb.pass));
   ch2.push(row('主臂截面','主臂整体屈曲','λ=μL/r='+f(boomBuck.lambda,1)+'，折减后许用 '+f(boomBuck.allowBuckling_MPa,0)+'MPa',
@@ -1104,6 +1212,7 @@ function compute(pIn){
       ['1 许用应力','Ch.2 Sec.3[2.3.2] η0.67/0.75/0.90，基柱0.63；[2.3.3] Re=min(ReH,Rm/1.2)','3.2.16.1 [σ]=σs/(βn)，β表2.3.5，n=1.5/1.33/1.15/1.15；基座3.6.2.1 n=2.0/1.75/1.6','第1篇第3章第3节 fy/Rm','[σ]=231.6 全章统一','=CCS 工况1；严于 BV 一般截面(237.9)；宽于基柱专用许用(CCS173.7/BV223.7)，基柱σ低判定不变'],
       ['2 主要技术参数','Ch.2 Sec.2[1.1.3] 须明示 SWL/半径/倾斜/自重/速度/风速/DAF','3.2.1.2 性能明示','—','载荷表/速度/电制待确认','一致'],
       ['3 变幅力/臂架强度','Ch.2 Sec.2[4] 工况Ia/Ib/II；Sec.3[2.3.4/2.3.5] 衡准、[2.4] ω、[3.6] 臂架、[2.2.3] 防跳臂','3.2.14 工况1~4、3.2.16~3.2.21、附录1','第3篇第5/6章结构焊接','φ=1.33 包络，控制利用率见摘要','偏严于两规范港区值；BV ω 逐节放大未计入，送审对齐'],
+      ['3 截面自动选型','Ch.2 Sec.3[3.6] 臂架、[2.5]+App.4 板屈曲','3.2.16 许用应力、3.2.20/3.2.21 局部稳定','第1篇第3章钢板','目标利用率≤'+num(p.secTargetUtil,0.85)+'，八边形箱形逐节搜索 b/h/tf/tw，屈曲临界≥fy，套叠留间隙','初步选型口径；侧向稳定/扭转/焊缝/疲劳未含，定版按图纸+FEA'],
       ['3 板局部屈曲','Ch.2 Sec.1[3.5]、Sec.3[2.5]+App.4','3.2.20/3.2.21','—','kc 公式临界应力','方法对照，送审按 App.4/CCS 复核'],
       ['4 回转支承/倾覆','Ch.2 Sec.3[3.2] 支承选型+厂家证明、[3.1] 基柱','3.6 基座、3.10 支撑结构','—','Fa′/M′ fs 放大后按样本库选型','fs 为厂家口径非规范值，须厂家曲线确认'],
       ['4 支承自动选型','Ch.2 Sec.3[3.2] 选型须厂家证明','3.6 基座（支承/螺栓）','—','01系列样本库013内齿（默认）/011外齿，当量法Ⅰ/Ⅱ+线性包络近似，齿轮力对调质最大圆周力','样本为公开标准尺寸，订货以厂家样本/承载曲线确认为准；CB/T 3669 当量口径'],
@@ -1130,6 +1239,7 @@ function compute(pIn){
         '搁置工况按 CCS 3.2.11.1 放置组合（±1.0g/±0.5g/静横倾30°/风55）复算，或书面注明港区系固条件（现模板加速度偏小）',
         '回转支承螺栓预紧按 BV NR526 Ch.2 Sec.3[3.3.4] 70~90% 屈服与扭矩下限确认（现预紧比/扭矩偏低，须厂家确认后调整）',
         '滑块材料许用比压厂家确认；卷筒/滑轮绳槽与 '+num(p.ropeDia)+'mm 绳匹配核对',
+        '臂架截面选型尺寸（b/h/翼缘/腹板厚）为初步选型：侧向稳定、扭转、滑块实际尺寸与位置、焊缝与疲劳须按图纸/FEA 定版复核',
         '疲劳、焊缝与局部屈曲详细计算及 FEA（送审前补齐）',
         '遥控/驾驶室配置、涂装等级、预算与交期'
       ];
@@ -1179,6 +1289,9 @@ function compute(pIn){
   function FIG(fig,title,data){return {type:'fig',fig:fig,title:title,data:data||{}};}
   function NOTE(text){return {type:'note',text:text};}
   function secGeom(sec){
+    if(sec.geom)return {b:sec.geom.b_mm,h:sec.geom.h_mm,tfTop:sec.geom.tf_mm,
+      tfBot:sec.geom.tf_mm,tw:sec.geom.tw_mm,add:0,A:sec.geom.A_mm2,W:sec.geom.W_mm3,
+      selected:true};
     var scale=sec.Z/num(p.zMain,456);
     var b=Math.round(num(p.boomB)*scale),h=sec.Z*2;
     var k=secKeys(sec.index),add=k.add?num(p[k.add]):0;
@@ -1296,7 +1409,7 @@ function compute(pIn){
       ch3blocks.push(FIG('section','图 '+sub+' '+sec.name+'截面',{secIdx:sec.index}));
       ch3blocks.push(H(sub+'.1','截面特性'));
       ch3blocks.push(RB([
-        irow(sub+'.1.1','截面宽 × 高','b × h（模板截面尺寸，须按图纸核对）',
+        irow(sub+'.1.1','截面宽 × 高','b × h（'+(g.selected?'截面选型尺寸':'模板截面尺寸，须按图纸核对')+'）',
           g.b+' × '+g.h,'mm'),
         irow(sub+'.1.2','翼缘厚（上/下）','tf 上 / tf 下'+(g.add?'（含向内加厚 '+g.add+'mm）':''),
           g.tfTop+' / '+g.tfBot,'mm'),
@@ -1361,7 +1474,44 @@ function compute(pIn){
       P('3.'+next3+'.2','伸缩机构','伸缩缸工作压力'),
       P('3.'+next3+'.3','零件','伸缩滑块比压')
     ]));
+    next3++;
   }
+  // 截面自动选型小节（信息行，不增判定项；auto 模式已同步上方强度计算）
+  ch3blocks.push(H('3.'+next3,'臂架截面自动选型（板厚与截面长宽）'));
+  ch3blocks.push(NOTE('选型口径：逐节搜索八边形箱形截面宽 b/高 h/翼缘厚 tf/腹板厚 tw（斜板厚=腹板厚，切角比 '
+    +num(p.secChamferRatio,0.18)+'），板厚取标准规格 '+parsePlateSeries(p.secPlateSeries).join('/')
+    +'mm，尺寸步进 '+num(p.secStep,10)+'mm，宽高比 '+num(p.secAspectMin,0.65)+'~'+num(p.secAspectMax,0.90)
+    +'。约束：各工况弯曲+轴向+剪切组合利用率≤'+num(p.secTargetUtil,0.85)
+    +'、翼缘/腹板局部屈曲临界应力≥fy、滑块比压≤'+num(p.sliderAllow)+'MPa（滑块宽='
+    +num(p.secSliderWidthRatio,0.4)+'×内节宽）、内节套入外节内腔单边间隙≥'+num(p.secGap,30)
+    +'mm；自重按选出截面迭代（附件系数 '+num(p.secSelfFactor,1.35)+'，节长 '
+    +f(secLen,2)+'m，搭接 '+f(overlapSel,2)+'m），目标总重最轻（由内向外顺序选型）。'
+    +(secSelInfo.applied?'当前为自动模式：上方各节强度已按选出尺寸计算。'
+      :'当前为手动模式：下表为选型预览，未改变上方强度结论；切自动模式或点「应用选型结果」后同步。')
+    +'初步选型未含侧向稳定/扭转/焊缝/疲劳，定版须图纸与 FEA 复核。'
+    +(secSelResult.ok?'':'⚠ 无解：'+secSelResult.message+'（详见下行建议，不硬凑尺寸）。')));
+  var selRows=[];
+  secSelResult.sections.forEach(function(x,i){
+    if(!x)return;
+    selRows.push(irow('3.'+next3+'.'+(i+1),x.name+'选型截面 b×h / tf / tw',
+      '控制工况 '+x.ctrlLabel+'；A='+f(x.A_mm2/100,1)+'cm²，Ix='+f(x.Ix_mm4/1e9,3)
+      +'×10⁹mm⁴（模板 Ix '+f(templateIxList[x.index]/1e9,3)+'），W='+f(x.W_mm3/1e6,2)
+      +'×10⁶mm³，自重弯矩@Rmax '+f(x.selfMomentAtRmax_kNm,0)+'kN·m，钢重 '
+      +f(x.weight_kg,0)+'kg'+(x.sliderPressure_MPa!=null?'，滑块比压 '+f(x.sliderPressure_MPa,1)+'MPa':''),
+      x.b_mm+'×'+x.h_mm+' / '+x.tf_mm+' / '+x.tw_mm+'（利用率 '+f(x.util,3)+'）','mm',true));
+  });
+  secSelResult.failures.forEach(function(fl,i){
+    var r=irow('3.'+next3+'.F'+(i+1),fl.name+'无解：'+fl.constraint,
+      fl.detail+'；建议：'+fl.suggestion,'无解','—',true);
+    r.verdict='无解';selRows.push(r);
+  });
+  if(secSelResult.ok)selRows.push(irow('3.'+next3+'.'+(secSelResult.sections.length+1),
+    '选型总钢重','各节钢重合计（不含附件/油缸/滑块）',f(secSelResult.totalWeight_kg,0),'kg',true));
+  ch3blocks.push(RB(selRows));
+  secSelResult.sections.forEach(function(x){
+    if(x)ch3blocks.push(FIG('section','图 3.'+next3+' '+x.name+'选型截面 '+x.b_mm+'×'+x.h_mm
+      +' tf'+x.tf_mm+' tw'+x.tw_mm,{secIdx:x.index,sel:true}));
+  });
   chapter('3','臂架强度计算','3臂架强度',ch3blocks);
   // ----- 4 回转支承与倾覆力矩 -----
   var slewLoadRows=caseResults.map(function(c,i){
@@ -1614,10 +1764,30 @@ function compute(pIn){
     loadChart:chart, phi:+f(phi,3), bvPhi:+f(bvPhi,3),
     material:{grade:p.material, fy_MPa:num(p.fy), allow_MPa:+f(allow,1)},
     boomSectionCount:secCount,
-    boomSections:secs.map(function(s){var k=secKeys(s.index);
-      return {name:s.name,height_mm:s.Z*2,heightNote:'按 2×Zmax 近似，实际箱高按图纸',
-      Ix_mm4:Math.round(s.Ix),W_mm3:Math.round(s.Ix/s.Z),rootRadius_m:s.root,
-      flangeAdd_mm:k.add?num(p[k.add]):0,selfMomentAtRmax_kNm:num(p[k.self])};}),
+    boomSections:secs.map(function(s){var k=secKeys(s.index);var g=secGeom(s);
+      return {name:s.name,b_mm:g.b,h_mm:g.h,height_mm:g.h,
+      heightNote:g.selected?'截面选型尺寸':'按模板 Zmax 缩放估算，实际箱高按图纸',
+      tfTop_mm:g.tfTop,tfBot_mm:g.tfBot,tw_mm:g.tw,td_mm:g.tw,
+      A_mm2:Math.round(g.A),Ix_mm4:Math.round(s.Ix),W_mm3:Math.round(s.Ix/s.Z),
+      rootRadius_m:s.root,flangeAdd_mm:s.geom?0:(k.add?num(p[k.add]):0),
+      selfMomentAtRmax_kNm:Math.round(s.self22*10)/10,
+      source:s.geom?'auto-selected':'manual-template'};}),
+    sectionSelection:{mode:secSelInfo.mode,appliedToCalc:secSelInfo.applied,
+      ok:secSelResult.ok,message:secSelResult.message,
+      targetUtil:num(p.secTargetUtil,0.85),sectionLength_m:+f(secLen,2),
+      overlap_m:+f(overlapSel,2),gap_mm:num(p.secGap,30),
+      plateSeries:parsePlateSeries(p.secPlateSeries),
+      totalSteelWeight_kg:Math.round(secSelResult.totalWeight_kg),
+      sections:secSelResult.sections.map(function(x){return x?{name:x.name,b_mm:x.b_mm,
+        h_mm:x.h_mm,tf_mm:x.tf_mm,tw_mm:x.tw_mm,td_mm:x.td_mm,
+        A_mm2:Math.round(x.A_mm2),Ix_mm4:Math.round(x.Ix_mm4),W_mm3:Math.round(x.W_mm3),
+        util:+f(x.util,3),ctrlCase:x.ctrlLabel,
+        sliderPressure_MPa:x.sliderPressure_MPa==null?null:+f(x.sliderPressure_MPa,1),
+        weight_kg:Math.round(x.weight_kg),length_m:+f(x.length_m,2),
+        selfMomentAtRmax_kNm:+f(x.selfMomentAtRmax_kNm,1),
+        templateIx_mm4:Math.round(templateIxList[x.index])}:null;}),
+      failures:secSelResult.failures,
+      note:'八边形箱形初步选型（斜板厚=腹板厚）；未含侧向稳定/扭转/焊缝/疲劳，定版须图纸与 FEA 复核'},
     strengthening:{section1_flangeAdd_mm:num(p.add1),section2_flangeAdd_mm:num(p.add2),note:'向内加厚，外形不变'},
     tower:{Ix_mm4:Math.round(towerSec.I_mm4),Z_mm:Math.round(towerSec.I_mm4/towerSec.Wmin_mm3),b_mm:num(p.towerB),h_mm:num(p.towerH),note:'按箱型几何算，与塔身校核一致；Ix/Zmax 对照值见参数表'},
     pedestal:{dia_mm:num(p.pedestalDia),wall_mm:num(p.pedestalWall)},
@@ -1654,7 +1824,7 @@ function compute(pIn){
     kn:kn,tele:tele,stowed:st,luffThrust:luffThrust,bookChapters:bookChapters,bookUnused:bookUnused,bookVerdictRows:bookVerdictRows,secGeom:secGeom,daf:dafR,chartDetail:chartDetail,
     hoist:hoistR,cylFull:cylF,slewFull:slewF,powerPump:pp,stowedFull:stowF,
     personnel:pers,constantTension:ct,towerSec:towerSec,boomSec:boomSec,luffCtrlIdx:luffCtrlIdx,stowSupport:stowSup,
-    slewBearing:slewSel,eff:eff,seq:seq};
+    slewBearing:slewSel,eff:eff,seq:seq,sectionSelection:secSelInfo,effBoom:effBoom};
 }
 
 // ---------- Excel（SpreadsheetML，无外部库） ----------
@@ -1682,9 +1852,21 @@ function buildExcel(p,res,dateStr){
   var effN1=effectiveSections(p),act1={};
   sectionFields(effN1).forEach(function(fl){act1[fl[0]]=1;});
   var allSec1={};sectionFields(8).forEach(function(fl){allSec1[fl[0]]=1;});
+  var xlsSecMap={};
+  if(res.sectionSelection&&res.sectionSelection.applied){
+    xlsSecMap={boomB:res.effBoom.b,boomH:res.effBoom.h,boomTfTop:res.effBoom.tfTop,
+      boomTfBot:res.effBoom.tfBot,boomTw:res.effBoom.tw};
+    res.sectionSelection.result.sections.forEach(function(x){
+      if(!x)return;var kk=secKeys(x.index);
+      xlsSecMap[kk.ix]=+(x.Ix_mm4/1e9).toFixed(4);xlsSecMap[kk.z]=x.Z_mm;
+      if(kk.add)xlsSecMap[kk.add]=0;
+      if(p.craneType!=='knuckle')xlsSecMap[kk.self]=+x.selfMomentAtRmax_kNm.toFixed(1);
+    });
+  }
   Object.keys(DEFAULTS).forEach(function(k){
     if(allSec1[k]&&!act1[k])return;
-    paramRows.push(xlRow([xlCell(LABELS[k]||k),xlCell(p[k])])); });
+    paramRows.push(xlRow([xlCell(LABELS[k]||k),
+      xlCell(xlsSecMap[k]!=null?xlsSecMap[k]:p[k])])); });
   sheets.push({name:'参数',rows:paramRows,widths:[200,420]});
   // 传统版式：按章拆表（1/2 章同表），列=编号/项目/符号或公式/数值/单位/结论
   var groups=[],byName={};
@@ -1773,13 +1955,26 @@ function buildXlsxBook(p,res,dateStr){
       gearForceAllow:res.eff.gearForceAllow,boltStressArea:res.eff.boltStressArea};
     var synced=res.slewBearing.selected&&p.slewSync&&effMap[k]!=null&&effMap[k]!==v;
     if(effMap[k]!=null&&res.slewBearing.selected&&p.slewSync)v=effMap[k];
+    var secSynced=false;
+    if(res.sectionSelection&&res.sectionSelection.applied){
+      var secMap={boomB:res.effBoom.b,boomH:res.effBoom.h,boomTfTop:res.effBoom.tfTop,
+        boomTfBot:res.effBoom.tfBot,boomTw:res.effBoom.tw};
+      res.sectionSelection.result.sections.forEach(function(x){
+        if(!x)return;var kk=secKeys(x.index);
+        secMap[kk.ix]=+(x.Ix_mm4/1e9).toFixed(4);secMap[kk.z]=x.Z_mm;
+        if(kk.add)secMap[kk.add]=0;
+        if(p.craneType!=='knuckle')secMap[kk.self]=+x.selfMomentAtRmax_kNm.toFixed(1);
+      });
+      if(secMap[k]!=null&&secMap[k]!==v){v=secMap[k];secSynced=true;}
+    }
     var NONNEG_XL={extraWeight:1,hs:1,add1:1,add2:1,add3:1,add4:1,add5:1,add6:1,add7:1,root1:1,root2:1,root3:1,root4:1,root5:1,root6:1,root7:1,luffManualT:1,heel:1,trim:1,stowAVert:1,stowAHoriz:1,stowTilt:1,rootMain:1,alphaMin:1};
     var ANY_XL={rodPerp:1,baseX:1,baseY:1,jibAng:1};
     params.push({key:k,label:label+' ['+k+']',value:v,unit:unit,
       allowZero:!!NONNEG_XL[k],allowAny:!!ANY_XL[k],
       note:k==='boomSections'?'总节数含主臂；Excel内改节数不增减行，改节数须回网页重新生成'
+        :(secSynced?'同步自臂架截面选型，改载荷/约束回网页重选'
         :(synced?'同步自所选回转支承，改载荷回网页重选'
-        :(typeof DEFAULTS[k]==='number'?'黄色可改，改后活公式重算':'')),
+        :(typeof DEFAULTS[k]==='number'?'黄色可改，改后活公式重算':''))),
       gen:typeof DEFAULTS[k]!=='number'});
   });
   params.push({key:'tmaxGen',label:'变幅推力 Tmax 生成值 [tmaxGen]',value:Math.round(res.luffThrust),
@@ -1805,6 +2000,25 @@ function buildXlsxBook(p,res,dateStr){
   params.push({key:'bearingMarginGen',label:'选型最小裕量 [bearingMarginGen]',
     value:selGen?+Math.min(selGen.marginBearing,selGen.marginGear).toFixed(1):-999,
     unit:'%',note:'生成值，改载荷回网页重选',gen:true});
+  if(res.sectionSelection){
+    res.sectionSelection.result.sections.forEach(function(x){
+      if(!x)return;
+      params.push({key:'secSelGen'+x.index,
+        label:x.name+'选型截面 b×h/tf/tw [secSelGen'+x.index+']',
+        value:x.b_mm+'×'+x.h_mm+' / tf'+x.tf_mm+' / tw'+x.tw_mm,unit:'mm',
+        note:'选型生成值（利用率 '+x.util.toFixed(3)+'，钢重 '+Math.round(x.weight_kg)
+          +'kg），改载荷/约束回网页重选',gen:true});
+      params.push({key:'secSelUtilGen'+x.index,
+        label:x.name+'选型利用率 [secSelUtilGen'+x.index+']',
+        value:+x.util.toFixed(3),unit:'—',
+        note:'目标 ≤'+num(p.secTargetUtil,0.85)+'；生成值，改参数回网页重选',gen:true});
+    });
+    if(!res.sectionSelection.result.ok)
+      params.push({key:'secSelGenFail',label:'截面选型无解 [secSelGenFail]',
+        value:res.sectionSelection.result.message,unit:'',
+        note:res.sectionSelection.result.failures.map(function(fl){
+          return fl.name+fl.constraint+'：'+fl.suggestion;}).join('；'),gen:true});
+  }
   params.push({key:'rMaxGen',label:'载荷表最大半径 [rMaxGen]',
     value:Math.max.apply(null,res.chart.map(function(c){return c.radius_m})),
     unit:'m',note:'自重弯矩缩放用',gen:true});
@@ -1825,7 +2039,8 @@ if(typeof module==='object' && module.exports){
     normalizeParams:normalizeParams,effectiveSections:effectiveSections,sectionFields:sectionFields,
     buildXlsxBook:buildXlsxBook,LABELS:LABELS,SLEW_CATALOG:SLEW_CATALOG,
     SLEW_CATALOG_013:SLEW_CATALOG_013,SLEW_CATALOG_011:SLEW_CATALOG_011,slewCatalogFor:slewCatalogFor,
-    selectSlewBearing:selectSlewBearing,slewBearingCheck:slewBearingCheck,slewBearingByModel:slewBearingByModel};
+    selectSlewBearing:selectSlewBearing,slewBearingCheck:slewBearingCheck,slewBearingByModel:slewBearingByModel,
+    parsePlateSeries:parsePlateSeries};
   return;
 }
 
@@ -1948,6 +2163,11 @@ function renderSummary(p,res){
     +metric('最大倾覆力矩',f(res.maxOverturn.overturn_kNm,0)+' kN·m')
     +metric('回转支承选型',res.slewBearing.selected?res.slewBearing.selected.bearing.model:'无满足型号',
       !res.slewBearing.selected||!res.slewBearing.selected.pass)
+    +metric('臂架截面选型'+(res.sectionSelection.applied?'（已同步计算）':'（预览）'),
+      res.sectionSelection.result.ok
+        ?res.sectionSelection.result.sections.filter(function(x){return !!x;})
+          .map(function(x){return x.b_mm+'×'+x.h_mm;}).join(' / ')
+        :'无解',!res.sectionSelection.result.ok)
     +metric('钢丝绳安全系数（要求 ≥'+num(p.ropeSfReq)+'）',f(res.rope.safety,2),res.rope.safety<num(p.ropeSfReq))
     +metric('设计动载系数 φ',f(res.phi,2))
     +metric('校核结论',res.passN+' 安全 / '+res.failN+' 不安全',res.failN>0);
@@ -2103,8 +2323,14 @@ function bookTable(rows){
         +'</td><td class="c-verd '+cls+'">'+esc(r.verdict)+'</td></tr>';
     }).join('')+'</table>';
 }
-function figSectionSvg(p,res,secIdx){
+function figSectionSvg(p,res,secIdx,useSel){
   var sec=res.secs[secIdx],g=res.secGeom(sec);
+  if(useSel&&res.sectionSelection&&res.sectionSelection.result.ok){
+    var x=res.sectionSelection.result.sections.filter(function(y){return y&&y.index===secIdx;})[0];
+    if(x){sec={name:x.name,Ix:x.Ix_mm4};
+      g={b:x.b_mm,h:x.h_mm,tfTop:x.tf_mm,tfBot:x.tf_mm,tw:x.tw_mm,add:0,
+        A:x.A_mm2,W:x.W_mm3,selected:true};}
+  }
   var W=460,H=300,cx=210,cy=140;
   var sc=Math.min(240/g.h,300/g.b),w=g.b*sc,h=g.h*sc,ch=Math.min(w,h)*0.22;
   var x=cx-w/2,y=cy-h/2;
@@ -2291,9 +2517,37 @@ function renderSlewCard(p,res){
     +(p.slewSync?'第6章齿轮与第11章螺栓已同步引用所选支承，关同步开关可用填入参数覆盖。'
       :'同步已关：第6/11章用填入参数。')+'</p></div>';
 }
+function renderSecCard(p,res){
+  var box=$('secCard'); if(!box)return;
+  var info=res.sectionSelection,result=info.result;
+  if(!result.ok){
+    box.innerHTML='<div class="slewcard bad"><strong>臂架截面选型：无解（不硬凑尺寸）</strong>'
+      +'<ul>'+result.failures.map(function(fl){
+        return '<li>'+esc(fl.name)+'：'+esc(fl.constraint)+'卡住——'+esc(fl.detail)
+          +'。建议：'+esc(fl.suggestion)+'。</li>';}).join('')+'</ul>'
+      +'<p class="note">约束在高级参数 11 组调整（目标利用率/宽高比/板厚系列/截面高上限/间隙/搭接比例等）。'
+      +(info.mode==='auto'?'当前自动模式无解，强度计算暂按手动模板截面，请调整约束或载荷。':'')+'</p></div>';
+    return;
+  }
+  box.innerHTML='<div class="slewcard"><strong>臂架截面选型（'
+    +(info.applied?'自动模式，已同步强度计算':'手动模式预览，未改变计算结论')+'）</strong>'
+    +'<div class="slewgrid">'
+    +result.sections.filter(function(x){return !!x;}).map(function(x){
+      return '<span>'+esc(x.name)+' <strong>'+x.b_mm+'×'+x.h_mm+'</strong> 翼缘 tf'+x.tf_mm
+        +' 腹板/斜板 tw'+x.tw_mm+' · 利用率 '+f(x.util,2)+'（'+esc(x.ctrlLabel)+'）'
+        +(x.sliderPressure_MPa!=null?' · 滑块比压 '+f(x.sliderPressure_MPa,1)+'MPa':'')
+        +' · 钢重 '+f(x.weight_kg,0)+'kg</span>';
+    }).join('')
+    +'</div><p class="note">目标利用率≤'+num(p.secTargetUtil,0.85)+'，板厚取标准规格，'
+    +'套叠单边间隙 '+num(p.secGap,30)+'mm，节长 '+f(info.sectionLength_m,2)+'m，搭接 '
+    +f(info.overlap_m,2)+'m，总钢重 '+f(result.totalWeight_kg,0)+'kg（不含附件）。'
+    +'初步选型未含侧向稳定/扭转/焊缝/疲劳，定版须图纸与 FEA 复核；约束在高级参数 11 组。</p>'
+    +(info.applied?'':'<button id="btnApplySec" type="button">应用选型结果到各节参数（转手动，可再改）</button>')
+    +'</div>';
+}
 function bookFigHtml(p,res,b){
   var inner='';
-  if(b.fig==='section')inner=figSectionSvg(p,res,b.data.secIdx);
+  if(b.fig==='section')inner=figSectionSvg(p,res,b.data.secIdx,b.data.sel);
   else if(b.fig==='boomSide')inner=figBoomSideSvg(p,res,b.data.caseIdx);
   else if(b.fig==='luffGeo')inner=figLuffGeoSvg(p,res);
   else if(b.fig==='slewCurve')inner=figSlewCurveSvg(p,res);
@@ -2373,6 +2627,7 @@ function run(){
   lastRes=compute(lastP);
   renderSummary(lastP,lastRes);
   renderSlewCard(lastP,lastRes);
+  renderSecCard(lastP,lastRes);
   renderGA(lastP,lastRes);
   renderFigures(lastP,lastRes);
   renderBook(lastP,lastRes);
@@ -2395,6 +2650,27 @@ document.addEventListener('input',function(ev){
   if(k==='craneType'||k==='boomSections')renderSectionFields();
   if(k==='slewGearType'){cacheDomValues();renderSlewModelOptions();}
   clearTimeout(timer); timer=setTimeout(run,300);
+});
+document.addEventListener('click',function(ev){
+  if(!ev.target||ev.target.id!=='btnApplySec'||!lastRes)return;
+  var result=lastRes.sectionSelection.result;
+  if(!result.ok)return;
+  result.sections.forEach(function(x){
+    if(!x)return;var k=secKeys(x.index);
+    valueCache[k.ix]=+(x.Ix_mm4/1e9).toFixed(4);valueCache[k.z]=x.Z_mm;
+    if(k.add)valueCache[k.add]=0;
+    if(lastP.craneType!=='knuckle')valueCache[k.self]=+x.selfMomentAtRmax_kNm.toFixed(1);
+  });
+  var main=result.sections.filter(function(x){return x&&x.index===0;})[0];
+  if(main){valueCache.boomB=main.b_mm;valueCache.boomH=main.h_mm;
+    valueCache.boomTfTop=main.tf_mm;valueCache.boomTfBot=main.tf_mm;valueCache.boomTw=main.tw_mm;}
+  if(isTeleType(lastP.craneType))valueCache.sliderOverlap=+lastRes.sectionSelection.overlap_m.toFixed(2);
+  valueCache.secSelMode='manual';
+  Object.keys(valueCache).forEach(function(k){
+    var el=$('p_'+k);if(!el)return;
+    if(el.type==='checkbox')el.checked=!!valueCache[k];else el.value=valueCache[k];
+  });
+  renderSectionFields();run();
 });
 $('btnRefresh').onclick=run;
 $('btnPrint').onclick=function(){ if(!run()){alert('参数校验未通过，已在页面标出错误字段，修正后再打印。');return;} window.print(); };

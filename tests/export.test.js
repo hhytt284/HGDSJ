@@ -170,5 +170,12 @@ ok(param.indexOf('greaterThanOrEqual')>0,'xlsx validation allows zero for nonneg
 var apXml=Object.keys(files).map(function(k){return files[k];}).join('');
 ok(apXml.indexOf('附录A')>0,'appendix present');
 
+// ---- 臂架截面选型导出 ----
+ok(param.indexOf('secSelGen0')>0&&param.indexOf('选型截面')>0,'xlsx param selection gen rows');
+ok(param.indexOf('secSelUtilGen0')>0,'xlsx selection util gen row');
+var ch3Xml=chSheets[1];
+ok(ch3Xml.indexOf('臂架截面自动选型')>0,'xlsx ch3 selection subsection');
+ok(normXml.indexOf('截面自动选型')>0,'xlsx normMap section selection row');
+
 console.log('export: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

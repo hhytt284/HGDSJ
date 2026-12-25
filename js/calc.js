@@ -261,6 +261,137 @@ function chartRows(o){ // o.chart[{radius_m,swl_t}], hook_t, ropeKgM, payoutUp_m
   });
 }
 
+// ---------- 八边形箱形截面（上下翼缘 + 双腹板 + 四斜板，斜板厚=腹板厚） ----------
+// chamferRatio：切角直角边 a 与 min(b,h) 之比。A/Ix 按板件组合近似（忽略角部重叠与焊缝）。
+function octBoxSection(o){
+  var b=o.b_mm,h=o.h_mm,tf=o.tf_mm,tw=o.tw_mm;
+  var a=(o.chamferRatio==null?0.18:o.chamferRatio)*Math.min(b,h);
+  var bf=b-2*a, hw=h-2*a, ld=a*Math.SQRT2;
+  var Af=bf*tf, Aw=hw*tw, Ad=ld*tw;
+  var A=2*Af+2*Aw+4*Ad;
+  var I=2*(bf*Math.pow(tf,3)/12+Af*Math.pow(h/2-tf/2,2))
+      + 2*(tw*Math.pow(hw,3)/12)
+      + 4*((ld*tw/12)*((tw*tw+ld*ld)/2)+Ad*Math.pow(h/2-a/2,2));
+  return {A_mm2:A,I_mm4:I,W_mm3:I/(h/2),Z_mm:h/2,r_mm:Math.sqrt(I/A),
+    chamfer_mm:a,flangeWidth_mm:bf,webHeight_mm:hw,diagLen_mm:ld,webArea_mm2:2*Aw};
+}
+// 板局部屈曲临界应力（kc：翼缘受压板取 3.614=7.59/(1+1.1)；腹板纯弯取 23.9）
+function plateCr(kc,t,b){
+  return kc*Math.PI*Math.PI*E/(12*(1-0.3*0.3))*Math.pow(t/b,2);
+}
+
+// ---------- 臂架截面自动选型（逐节搜索 b/h/tf/tw，目标截面积最小） ----------
+// members：由外到内排列 [{name,index,root_m,length_m,cgDist_m,slider:bool,
+//   cases:[{label,Q_kN,lever_m,scale,sinAlpha,used,fixedMoment_kNm}]}]
+//   fixedMoment_kNm 给定时该工况弯矩取定值（折臂主臂/前臂），不再叠加自重迭代。
+// 约束：①弯曲+轴向+剪切组合利用率 ≤ targetUtil；②翼缘/腹板局部屈曲临界 ≥ fy；
+// ③滑块比压 ≤ sliderAllow（滑块宽=sliderWidthRatio×内节宽）；
+// ④套叠：内节 b/h + 2×gap ≤ 外节内腔（b−2tw / h−2tf）；⑤板厚取标准规格且 tf≥tw。
+// 自重：钢重=A·L·7850，自重弯矩乘 selfFactor（附件/加强/油缸分摊 allowance）迭代；
+// 逐节由内向外选（内节先定，外节须套得下内节），顺序贪心非全局最优，初步选型用。
+// 无解时返回 failures（哪节/哪项约束/建议放宽什么），不硬凑。
+function selectBoomSections(o){
+  var plates=(o.plates||[]).filter(function(t){return t>=o.minPlate_mm;})
+    .sort(function(a,b){return a-b;});
+  var failures=[],sel=new Array(o.members.length),inner=null;
+  var outboard=[]; // 已选内节 {i,W_kN}（含 selfFactor 的等效自重）
+  if(!plates.length){
+    return {ok:false,sections:[],totalWeight_kg:0,
+      failures:[{name:'全部',constraint:'板厚规格',detail:'标准板厚系列为空或全部小于最小板厚',
+        suggestion:'在高级参数 11 组填入标准板厚系列，或调小最小板厚'}],
+      message:'板厚规格系列为空'};
+  }
+  for(var mi=o.members.length-1;mi>=0;mi--){
+    var m=o.members[mi];
+    var selfOut=0,wOut=0;
+    outboard.forEach(function(x){
+      selfOut+=x.W_kN*(o.members[x.i].cgRadius_m-m.root_m); wOut+=x.W_kN;});
+    var best=null,diag={maxW:0,sliderMinP:Infinity,utilMin:Infinity,nestBlocked:false};
+    for(var h=o.hMin_mm;h<=o.hMax_mm;h+=o.step_mm){
+      for(var ar=o.aspectMin;ar<=o.aspectMax+1e-9;ar+=0.05){
+        var b=Math.round(h*ar/o.step_mm)*o.step_mm;
+        if(b<=0||b/h<o.aspectMin-0.01||b/h>o.aspectMax+0.01)continue;
+        for(var fi=0;fi<plates.length;fi++){
+          var tf=plates[fi];
+          for(var wi=0;wi<plates.length;wi++){
+            var tw=plates[wi];
+            if(tf<tw)continue;
+            var g=octBoxSection({b_mm:b,h_mm:h,tf_mm:tf,tw_mm:tw,chamferRatio:o.chamferRatio});
+            if(g.flangeWidth_mm<=0||g.webHeight_mm<=0)continue;
+            if(plateCr(3.614,tf,g.flangeWidth_mm)<o.fy_MPa)continue;
+            if(plateCr(23.9,tw,g.webHeight_mm)<o.fy_MPa)continue;
+            if(g.W_mm3>diag.maxW)diag.maxW=g.W_mm3;
+            var steelKg=g.A_mm2*m.length_m*0.00785;
+            var Wself=steelKg*9.81/1000*o.selfFactor;
+            var util=0,ctrl=null,sliderP=0,self22=selfOut+Wself*m.cgDist_m;
+            for(var ci=0;ci<m.cases.length;ci++){
+              var c=m.cases[ci]; if(!c.used)continue;
+              var M=c.fixedMoment_kNm!=null?c.fixedMoment_kNm
+                :c.Q_kN*c.lever_m+c.scale*self22;
+              var N=(c.Q_kN+wOut+Wself)/Math.max(c.sinAlpha||1,0.2);
+              var sigma=M*1e6/g.W_mm3+(c.fixedMoment_kNm!=null?0:N*1000/g.A_mm2);
+              var tau=c.Q_kN*1000/(2*g.webHeight_mm*tw);
+              var u=Math.sqrt(sigma*sigma+3*tau*tau)/o.allow_MPa;
+              if(u>util){util=u;ctrl=c;}
+              if(m.slider&&o.overlap_m>0){
+                var p=(M/o.overlap_m)*1000/(o.sliderLen_mm*o.sliderWidthRatio*b);
+                if(p>sliderP)sliderP=p;
+              }
+            }
+            if(util<diag.utilMin)diag.utilMin=util;
+            if(m.slider&&sliderP<diag.sliderMinP)diag.sliderMinP=sliderP;
+            if(inner&&(inner.b_mm+2*o.gap_mm>b-2*tw||inner.h_mm+2*o.gap_mm>h-2*tf)){
+              diag.nestBlocked=true;continue;}
+            if(util>o.targetUtil)continue;
+            if(m.slider&&sliderP>o.sliderAllow_MPa)continue;
+            if(!best||g.A_mm2<best.A_mm2-1e-9
+               ||(Math.abs(g.A_mm2-best.A_mm2)<=1e-9&&h<best.h_mm)){
+              best={name:m.name,index:m.index,b_mm:b,h_mm:h,tf_mm:tf,tw_mm:tw,td_mm:tw,
+                A_mm2:g.A_mm2,Ix_mm4:g.I_mm4,W_mm3:g.W_mm3,Z_mm:g.Z_mm,
+                flangeWidth_mm:g.flangeWidth_mm,webHeight_mm:g.webHeight_mm,
+                chamfer_mm:g.chamfer_mm,util:util,ctrlLabel:ctrl?ctrl.label:'',
+                sliderPressure_MPa:m.slider?sliderP:null,
+                weight_kg:steelKg,length_m:m.length_m,selfMomentAtRmax_kNm:self22,
+                root_m:m.root_m};
+            }
+          }
+        }
+      }
+    }
+    if(!best){
+      var reasons=[];
+      if(diag.nestBlocked&&inner&&(inner.b_mm+2*o.gap_mm>o.aspectMax*o.hMax_mm
+         ||inner.h_mm+2*o.gap_mm>o.hMax_mm))
+        reasons.push({constraint:'套叠间隙',detail:'内节 '+inner.b_mm+'×'+inner.h_mm
+          +' 加单边间隙 '+o.gap_mm+'mm 后超过截面高上限 '+o.hMax_mm+'mm 可套范围',
+          suggestion:'加大截面高上限、减小节间间隙，或增加伸缩节数减小单节截面'});
+      if(diag.utilMin>o.targetUtil)
+        reasons.push({constraint:'强度利用率',detail:'最大截面（h≤'+o.hMax_mm+'mm）下最低利用率仍 '
+          +diag.utilMin.toFixed(2)+' > 目标 '+o.targetUtil,
+          suggestion:'加大截面高上限、放宽目标利用率（≤1.0）、减小载荷，或增加节数/改材料'});
+      if(m.slider&&diag.sliderMinP>o.sliderAllow_MPa)
+        reasons.push({constraint:'滑块比压',detail:'最低滑块比压 '+diag.sliderMinP.toFixed(1)
+          +'MPa > 许用 '+o.sliderAllow_MPa+'MPa（比压主要由弯矩/搭接长决定，加大截面基本无效）',
+          suggestion:'加大搭接长度比例、滑块长或滑块宽比，或提高滑块许用比压（厂家确认）'});
+      if(!reasons.length)
+        reasons.push({constraint:'约束组合',detail:'宽高比/板厚规格/局部屈曲/套叠组合下无满足截面',
+          suggestion:'放宽宽高比范围、补板厚规格，或加大截面高上限'});
+      reasons.forEach(function(r){failures.push({name:m.name,constraint:r.constraint,
+        detail:r.detail,suggestion:r.suggestion});});
+      sel[mi]=null;
+      // 本节无解则外节套叠基准缺失，停止向外选，避免给出误导尺寸
+      break;
+    }
+    sel[mi]=best;inner=best;
+    outboard.push({i:mi,W_kN:best.weight_kg*9.81/1000*o.selfFactor});
+  }
+  var ok=failures.length===0&&sel.every(function(x){return !!x;});
+  var total=sel.reduce(function(s,x){return s+(x?x.weight_kg:0);},0);
+  return {ok:ok,sections:sel,totalWeight_kg:total,failures:failures,
+    message:ok?'':failures.map(function(x){return x.name+'：'+x.constraint+'卡住';}).join('；')};
+}
+
+
 return {G:G,boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeWall,
   cylinder:cylinder,knuckle:knuckle,telescopicCyl:telescopicCyl,stowed:stowed,
   offlead:offlead,slewEquivalent:slewEquivalent,pin:pin,slider:slider,
@@ -270,5 +401,6 @@ return {G:G,boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeW
   powerPump:powerPump,boxSection:boxSection,tubeSection:tubeSection,
   combinedStress:combinedStress,columnBuckling:columnBuckling,
   shellBuckling:shellBuckling,shaftCheck:shaftCheck,bearingStatic:bearingStatic,
-  stowedFull:stowedFull,stowSupport:stowSupport,chartRows:chartRows};
+  stowedFull:stowedFull,stowSupport:stowSupport,chartRows:chartRows,
+  octBoxSection:octBoxSection,plateCr:plateCr,selectBoomSections:selectBoomSections};
 });
