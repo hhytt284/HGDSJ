@@ -161,9 +161,10 @@ function selectSlewBearing(cases,fs,resist_kNm,mode,manualModel,gearType){
       if(!worst||chk.util>worst.util){worst=chk;worstIdx=i;}
     });
     var pitchDia=b.m*b.z; // 齿圈节圆直径 mm
-    var gearForce=resist_kNm/(pitchDia/2000);
+    var resist=(typeof resist_kNm==='function')?resist_kNm(b):resist_kNm; // 可按候选型号滚道径算摩擦阻力矩，与第6章复算一致
+    var gearForce=resist/(pitchDia/2000);
     var gearUtil=gearForce/b.gearT;
-    return {bearing:b,check:worst,caseIdx:worstIdx,bearingUtil:worst.util,
+    return {bearing:b,check:worst,caseIdx:worstIdx,bearingUtil:worst.util,resist_kNm:resist,
       pitchDia_mm:pitchDia,gearForce_kN:gearForce,gearUtil:gearUtil,
       pass:worst.util<=1&&gearUtil<=1,
       marginBearing:(1-worst.util)*100,marginGear:(1-gearUtil)*100};
@@ -173,14 +174,15 @@ function selectSlewBearing(cases,fs,resist_kNm,mode,manualModel,gearType){
     selected=cands.filter(function(c){return c.bearing.model===manualModel;})[0]||null;
     if(!selected)manualInvalid=true;
   }else{
-    selected=cands.filter(function(c){return c.pass;})[0]||null;
+    // C0a 为估算值的型号（如参照型号 013.40.2000）不进自动选型，只可手动指定复核，避免拿估算值作推荐结论
+    selected=cands.filter(function(c){return c.pass&&!c.bearing.c0aEstimated;})[0]||null;
     if(!selected)overLimit=true;
   }
   var alternative=null;
   if(selected){
     // 备选大一号：同系列中 DL 更大（或同 DL 球径/C0a 更大）的下一个满足型号
     alternative=cands.filter(function(c){
-      return c.pass&&(c.bearing.DL>selected.bearing.DL
+      return c.pass&&!c.bearing.c0aEstimated&&(c.bearing.DL>selected.bearing.DL
         ||(c.bearing.DL===selected.bearing.DL&&c.bearing.C0a>selected.bearing.C0a));
     })[0]||null;
   }
@@ -262,7 +264,7 @@ var F_ADV = [
     ['offleadAngle','偏摆角 (°)','number']],
    '许用应力 [σ]=fy/(安全除数×修正系数)。工况组合口径：Ⅰ 正常作业、Ⅱ 特殊/试验、Ⅳ 搁置风载，送审时按 BV NR526 现行版逐条对齐。'],
   ['7 · 塔身 / 臂架 / 基柱截面', [
-    ['towerIx','塔身 Ix (1e9 mm⁴)','number'],['towerZ','塔身 Zmax (mm)','number'],
+    ['towerIx','塔身 Ix 对照值 (1e9 mm⁴，计算按箱型几何)','number'],['towerZ','塔身 Zmax 对照值 (mm，计算按箱型几何)','number'],
     ['towerB','塔身箱宽 b (mm)','number'],['towerH','塔身箱高 h (mm)','number'],
     ['towerTf','塔身翼缘厚 (mm)','number'],['towerTw','塔身腹板厚单侧 (mm)','number'],
     ['towerL','塔身计算长度 (mm)','number'],['towerMu','塔身长度系数 μ','number'],
@@ -352,15 +354,32 @@ function normalizeParams(p){
   return out;
 }
 // 节截面递减只警告不拦截
-function validateWarnings(p){
-  var warnings=[],n=effectiveSections(p);
-  if(!isTeleType(p.craneType))return warnings;
-  var prev=null;
-  for(var i=0;i<n;i++){var k=secKeys(i);
-    var ix=num(p[k.ix])*(k.add?1+0.07*num(p[k.add]):1);
-    if(prev!=null&&ix>prev)warnings.push(SEC_NAMES[i]+' Ix 大于上一节，伸缩臂截面通常逐节递减，请核对（仅警告，不拦截计算）');
-    prev=ix;
+function validateWarnings(pIn){
+  var p=normalizeParams(pIn),warnings=[],n=effectiveSections(p);
+  if(isTeleType(p.craneType)){
+    var prev=null;
+    for(var i=0;i<n;i++){var k=secKeys(i);
+      var ix=num(p[k.ix])*(k.add?1+0.07*num(p[k.add]):1);
+      if(prev!=null&&ix>prev)warnings.push(SEC_NAMES[i]+' Ix 大于上一节，伸缩臂截面通常逐节递减，请核对（仅警告，不拦截计算）');
+      prev=ix;
+    }
   }
+  // 一致性提醒（不拦截）：双处填写/对照值与计算口径不一致时提示，避免改一处漏一处
+  var chartW=parseChartStrict(p.loadChart).rows;
+  if(chartW.length&&!chartW.some(function(c){return Math.abs(c.radius_m-num(p.swlRadius))<1e-9&&Math.abs(c.swl_t-num(p.swl))<1e-9;}))
+    warnings.push('额定 SWL/对应半径（'+num(p.swl)+'t @ '+num(p.swlRadius)+'m）在载荷表中无对应工况行：载人/水下专项按额定 SWL 算，臂架/绳按载荷表算，请核对两处是否一致');
+  if(Math.abs(num(p.motorKw)-num(p.motorCount)*num(p.motorEach))>0.01)
+    warnings.push('主电机总功率 '+num(p.motorKw)+'kW 与电机台数×单台功率 '+(num(p.motorCount)*num(p.motorEach))+'kW 不一致：功率校核按台数×单台算，请同步两处');
+  var towerGeom=C?C.boxSection({b_mm:num(p.towerB),h_mm:num(p.towerH),tfTop_mm:num(p.towerTf),tfBot_mm:num(p.towerTf),tw_mm:num(p.towerTw)}):null;
+  if(towerGeom){
+    var geomIx=towerGeom.I_mm4/1e9,geomZ=towerGeom.I_mm4/towerGeom.Wmin_mm3;
+    if(Math.abs(num(p.towerIx)-geomIx)/geomIx>0.05||Math.abs(num(p.towerZ)-geomZ)/geomZ>0.05)
+      warnings.push('塔身 Ix/Zmax 对照值（'+num(p.towerIx)+'e9 mm⁴ / '+num(p.towerZ)+'mm）与箱型几何算得（'+geomIx.toFixed(2)+'e9 mm⁴ / '+Math.round(geomZ)+'mm）相差超过 5%：塔身校核按箱型几何算，对照值仅供核对图纸，请确认截面尺寸');
+  }
+  if(num(p.diameterRatio)<19)
+    warnings.push('绳轮直径比 e='+num(p.diameterRatio)+' 小于 CCS 3.2.25.3 滑轮径比 19（已知差异，仅标注）：实际滑轮径比 '+(num(p.ropeDia)>0?(num(p.sheaveDia)/num(p.ropeDia)).toFixed(1):'—')+'，送审前确认直径比口径');
+  if(p.seaArea==='offshore'&&num(p.hs)<=0)
+    warnings.push('海域选近海但 Hs=0：近海动载系数 αCZ/ΨCZ/Cv 与搁置加速度须按 Hs 复核，现为模板值');
   return warnings;
 }
 // 严格载荷表解析：每行「半径,SWL」，半径严格递增、SWL 不递增
@@ -385,12 +404,13 @@ function parseChartStrict(text){
   return {rows:rows,errors:errors};
 }
 // 参数中文校验：p 为原始值对象（数字字段可为字符串），返回 [{key,msg}]
-function validateParams(p){
+function validateParams(pIn){
+  var p=normalizeParams(pIn); // 缺失字段补默认值（旧版 JSON），空字符串仍报错
   var errors=[];
   function lab(k){return LABELS[k]||k;}
   function val(k){var v=p[k];return typeof v==='number'?v:parseFloat(v);}
   var NONNEG={extraWeight:1,hs:1,add1:1,add2:1,add3:1,add4:1,add5:1,add6:1,add7:1,root1:1,root2:1,root3:1,root4:1,root5:1,root6:1,root7:1,luffManualT:1,heel:1,trim:1,stowAVert:1,stowAHoriz:1,stowTilt:1,rootMain:1,alphaMin:1};
-  var ANYNUM={rodPerp:1,baseX:1,baseY:1};
+  var ANYNUM={rodPerp:1,baseX:1,baseY:1,jibAng:1};
   var INTS={falls:1,layers:1,guides:1,cylCount:1,boltN:1,driveCount:1,motorCount:1,pumpCount:1,
     ringTeeth:1,pinionTeeth:1,pinPlanes:1,pinPlates:1};
   var effN=effectiveSections(p);
@@ -433,6 +453,25 @@ function validateParams(p){
       '伸缩臂总节数（含主臂）须在 2~8 之间（当前 '+v('boomSections')+'，默认4=主臂+3节伸缩）');
   }
   chk(v('alphaDown')>=v('alphaUp'),'alphaDown','BV αCZ 水下不应小于水上（水下动载更大）');
+  // 合理范围（防误填数量级把判定算反；超出多半是单位/小数点错误）
+  [['psiD',0.5,2],['psiH',0.5,2.5],['apiCv',0.5,3],['alphaUp',0.5,3],['alphaDown',0.5,4],['psiCZ',0.5,2.5],
+   ['windSpeed',0.1,80],['stowWind',0.1,100],['offleadAngle',0.01,15],['stowTilt',0,45],
+   ['mainAng',1,89],['jibAng',-30,89],['allowDiv',1,3],['allowFactor',0.8,1.3],
+   ['muSimple',0.0001,0.2],['muRoll',0.0001,0.05],['teleMu',0.001,1],['torqueK',0.05,0.5],
+   ['kSimulPower',0.01,1],['kSimulFlow',0.01,1],['shellKnockdown',0.01,1],
+   ['slewFs',1,3],['gearboxSF',1,3],['bearingSfReq',0.5,5],['ropeSfReq',1,15],
+   ['diameterRatio',5,60],['falls',1,20],['layers',1,12],['guides',1,20],
+   ['stowAVert',0,3],['stowAHoriz',0,3],['windC',0.1,3],['stowC',0.1,3]
+  ].forEach(function(rg){
+    chk(v(rg[0])>=rg[1]&&v(rg[0])<=rg[2],rg[0],lab(rg[0])+'：应在 '+rg[1]+'~'+rg[2]+' 之间（当前 '+v(rg[0])+'，请核对单位/数量级）');
+  });
+  // 枚举字段（导入 JSON 写错时拦截，不静默按默认口径算）
+  [['craneType',['telescopic','knuckle','straight','knuckleTelescopic'],'机型'],
+   ['seaArea',['harbour','offshore'],'海域'],
+   ['material',['Q355','AH36','Q460','Q690'],'材料牌号'],
+   ['frictionModel',['rolling','simple'],'回转摩擦模型']].forEach(function(en){
+    if(en[1].indexOf(p[en[0]])<0)errors.push({key:en[0],msg:en[2]+'「'+p[en[0]]+'」不在可选范围内（'+en[1].join('/')+'），请重选'});
+  });
   if(p.slewGearType!=null&&p.slewGearType!=='013'&&p.slewGearType!=='011')
     errors.push({key:'slewGearType',msg:'回转支承齿型须为 013 内齿或 011 外齿'});
   if(p.slewBearingMode!=null&&p.slewBearingMode!=='auto'&&p.slewBearingMode!=='manual')
@@ -449,7 +488,9 @@ function validateParams(p){
   chart.errors.forEach(function(m){errors.push({key:'loadChart',msg:m});});
   if(chart.rows.length){
     var maxR=Math.max.apply(null,chart.rows.map(function(c){return c.radius_m}));
+    var minR=Math.min.apply(null,chart.rows.map(function(c){return c.radius_m}));
     chk(maxR<=v('rMax')+1e-9,'loadChart','载荷表最大半径 '+maxR+'m 超过 Rmax '+v('rMax')+'m');
+    chk(minR>=v('rMin')-1e-9,'loadChart','载荷表最小半径 '+minR+'m 小于 Rmin '+v('rMin')+'m');
   }
   return errors;
 }
@@ -516,7 +557,15 @@ function compute(pIn){
     overturn_kNm:maxOverturn.overturn_kNm,raceDia_mm:num(p.raceDia),
     reducerRatio:num(p.reducerRatio),ringTeeth:num(p.ringTeeth),pinionTeeth:num(p.pinionTeeth),
     driveCount:num(p.driveCount,1),motorDp_MPa:num(p.slewMotorDp),brakeRated_Nm:num(p.brakeRated)});
-  var slewSel=selectSlewBearing(caseResults,num(p.slewFs,1.45),slewPre.Mresist_kNm,
+  var slewSel=selectSlewBearing(caseResults,num(p.slewFs,1.45),function(b){
+      return C.slewFull({slewSpeed_rpm:num(p.slewSpeed),windForce_kN:windWorkF0,
+        windRadius_m:num(p.windRadius),vertical_kN:maxOverturn.vertical_kN,heel_deg:num(p.heel),
+        cgRadius_m:num(p.cgRadius),inertia_kgm2:num(p.inertia),accelTime_s:num(p.accelTime),
+        frictionModel:p.frictionModel,muSimple:num(p.muSimple),muRoll:num(p.muRoll),
+        overturn_kNm:maxOverturn.overturn_kNm,raceDia_mm:b.DL,
+        reducerRatio:num(p.reducerRatio),ringTeeth:b.z,pinionTeeth:num(p.pinionTeeth),
+        driveCount:num(p.driveCount,1),motorDp_MPa:num(p.slewMotorDp),brakeRated_Nm:num(p.brakeRated)}).Mresist_kNm;
+    },
     p.slewBearingMode||'auto',p.slewBearingModel,p.slewGearType||'013');
   var selB=slewSel.selected?slewSel.selected.bearing:null;
   // 同步开关开且有选定型号：第4/6/11章引用所选支承（孔数/内圈节圆D2/螺栓/齿数/齿轮许用）；
@@ -676,7 +725,7 @@ function compute(pIn){
   var windBoomM=num(p.windC)*0.613*Math.pow(num(p.windSpeed),2)*num(p.boomWindArea)/1000*(ctrl.boomLen_m/2);
   var ctrlW=ctrl.sections.filter(function(r){return r.name===ctrl.ctrlSection})[0].W_mm3;
   var sigmaCaseII=(ctrlSecMoment+windBoomM)*1e6/ctrlW;
-  var proofCase=C.boomCase({swl_t:1.25*ctrl.swl_t,hook_t:hook,radius_m:ctrl.radius_m,phi:1,
+  var proofCase=C.boomCase({swl_t:C.testLoad({swl_t:ctrl.swl_t}).proof_t,hook_t:hook,radius_m:ctrl.radius_m,phi:1,
     sections:activeSecs.map(function(s2){return{name:s2.name,Ix_mm4:s2.Ix,Z_mm:s2.Z,root_m:s2.root,
       selfMoment_kNm:s2.self22*Math.pow(Math.min(ctrl.radius_m,rMax)/rMax,1.15)};}),
     allow_MPa:allow});
@@ -759,7 +808,7 @@ function compute(pIn){
     +maxOverturn.swl_t+'t@'+maxOverturn.radius_m+'m（Fa='+f(maxOverturn.fa_kN,0)
     +'kN，Fr='+f(maxOverturn.fr_kN,1)+'kN，M='+f(maxOverturn.m_kNm,0)+'kN·m）',
     f(seq.FaPrime_kN,0)+' / '+f(seq.MPrime_kNm,0),'kN / kN·m',
-    '选型输入',null,{f:xlFaPrime(overturnIdx),num:seq.FaPrime_kN,fmt:'n0'}));
+    '选型输入（Excel 数值格为 Fa′ 活公式，M′ 见公式列）',null,{f:xlFaPrime(overturnIdx),num:seq.FaPrime_kN,fmt:'n0'}));
   ch1.push(row('回转机构','支承滚道承载校核',
     selB?('所选 '+selName+'（DL'+selB.DL+'，C0a='+selB.C0a+'kN）：Fa′+4M′/DL≤C0a 线性包络近似'
       +'（法Ⅰ/Ⅱ取小，控制法'+(selCand?selCand.check.method:'Ⅰ')+'；非厂家精确曲线）')
@@ -767,12 +816,15 @@ function compute(pIn){
     selCand?f(selCand.bearingUtil,3):'—','利用率',
     selCand?(selCand.bearingUtil<=1?'满足（裕量 '+f(selCand.marginBearing,1)+'%）':'不满足'):'不满足',
     !!(selCand&&selCand.bearingUtil<=1),
-    {f:'MIN(('+xlFaPrime(overturnIdx)+'+4*'+xlMPrime(overturnIdx)+'/{P:bearingDLGen})/{P:bearingC0aGen},'
-      +'((1.225*('+xlVertical(overturnIdx)+')+2.676*'+xlFr(overturnIdx)+')*{P:slewFs}'
-      +'+4*1.225*'+xlMPrime(overturnIdx)+'/{P:bearingDLGen})/{P:bearingC0aGen})',
+    {f:'MAX('+chart.map(function(c,ci){
+        return 'MIN(('+xlFaPrime(ci)+'+4*'+xlMPrime(ci)+'/{P:bearingDLGen})/{P:bearingC0aGen},'
+          +'((1.225*('+xlVertical(ci)+')+2.676*'+xlFr(ci)+')*{P:slewFs}'
+          +'+4*1.225*'+xlMPrime(ci)+'/{P:bearingDLGen})/{P:bearingC0aGen})';
+      }).join(',')+')',
      num:selCand?selCand.bearingUtil:9.999,fmt:'n3',vf:'IF({D}<=1,"满足","不满足")'}));
   ch1.push(row('回转机构','支承选型满足性',
-    slewSel.overLimit?'样本库无满足型号，需厂家定制/三排滚柱（不硬选）'
+    slewSel.manualInvalid?'手动指定型号不在样本库，请重选或改自动选型'
+      :slewSel.overLimit?'样本库无满足型号，需厂家定制/三排滚柱（不硬选）'
       :((p.slewBearingMode==='manual'?'手动指定 ':'自动选型 ')+selName
         +'：滚道裕量 '+f(selCand.marginBearing,1)+'%、齿轮裕量 '+f(selCand.marginGear,1)+'%'
         +(altCand?'；备选大一号 '+altCand.bearing.model+'（滚道裕量 '+f(altCand.marginBearing,1)
@@ -797,7 +849,7 @@ function compute(pIn){
   ch1.push(row('电机泵站','泵/溢流压力等级','设计压力 ≤ 额定',f(num(p.designPressure),0),'MPa',
     num(p.designPressure)<=num(p.pumpRated)?'满足（额定 '+num(p.pumpRated)+'MPa）':'不满足',
     num(p.designPressure)<=num(p.pumpRated)));
-  ch1.push(row('试验与限制','负荷试验载荷','各工况 1.25SWL 口径（≤20t）',proof.map(function(v){return f(v,2)}).join(' / '),'t','试验大纲定版',null));
+  ch1.push(row('试验与限制','负荷试验载荷','分档口径：SWL≤20t 取 1.25SWL，20~50t 取 SWL+5t，>50t 取 1.1SWL',proof.map(function(v){return f(v,2)}).join(' / '),'t','试验大纲定版',null));
   ch1.push(row('试验与限制','力矩限制器定值','与载荷表联动','90% 报警 / 105% 切断','—','—',null));
 
   ch2.push(row('材料','许用应力 [σ]','[σ]=σs/(β·n) = '+num(p.fy)+'/('+num(p.allowFactor)+'×'+num(p.allowDiv)+')',f(allow,1),'MPa',p.material,null,
@@ -927,7 +979,7 @@ function compute(pIn){
   ch1.push(row('回转机构','螺栓预紧力','F=T/(K·d)，干扭矩 '+tq[0]+'N·m',f(preload.preload_kN,0),'kN',
     '预紧/屈服载荷 '+f(preload.preloadRatio,2),null));
   ch1.push(row('回转机构','预紧比校核','预紧力/屈服载荷 ≤0.7',f(preload.preloadRatio,2),'—',
-    preload.preloadRatio<=0.7?'满足':'不满足',preload.preloadRatio<=0.7));
+    preload.preloadRatio<=0.7?'满足上限（低于 BV 70% 下限，见待确认）':'不满足',preload.preloadRatio<=0.7));
   ch1.push(row('回转机构','接合面分离安全系数','预紧力/单栓最大载荷，要求 ≥1.2',f(preload.separationSF,2),'—',
     preload.separationSF>=1.2?'满足':'不满足',preload.separationSF>=1.2));
   ch1.push(row('电机泵站','各机构功率汇总','起升 '+f(hoistR.power_kW,1)+' + 变幅 '+f(cylF.power_kW,1)+' + 回转 '+f(slewF.power_kW,1),
@@ -952,7 +1004,7 @@ function compute(pIn){
     f(ctrl.maxUtil*allow,0),'MPa',ctrl.maxUtil<=1?'满足':'不满足',ctrl.maxUtil<=1));
   ch2.push(row('载荷组合','工况Ⅱ 动载+风载（控制截面）','σ=(M+风弯矩 '+f(windBoomM,0)+'kN·m)/W',
     f(sigmaCaseII,0),'MPa',sigmaCaseII<=allow?'满足':'不满足',sigmaCaseII<=allow));
-  ch2.push(row('载荷组合','工况Ⅳ 静载试验（控制工况）','1.25SWL 静载逐截面取最大 σ',
+  ch2.push(row('载荷组合','工况Ⅳ 静载试验（控制工况）','试验载荷（分档）静载逐截面取最大 σ',
     f(sigmaCaseIV,0),'MPa',sigmaCaseIV<=allow?'满足':'不满足',sigmaCaseIV<=allow));
   ch2.push(row('塔身','塔身截面几何','箱 '+num(p.towerB)+'×'+num(p.towerH)+'，A='+f(towerSec.A_mm2/100,0)+'cm²，W='
     +f(towerSec.Wmin_mm3/1e6,2)+'×10⁶mm³，r='+f(towerSec.r_mm,0)+'mm',
@@ -1031,7 +1083,8 @@ function compute(pIn){
         qUp_t:det.qUp_t,qDown_t:det.qDown_t,subseaLimit_t:det.subseaLimit_t,
         effectiveK:det.effectiveK,personnelLimit_t:det.personnelLimit_t,
         xlUtilF:'('+xlSectionSigma(ci,cs)+')/('+XL_ALLOW+')',
-        xlOverturnF:xlOverturn(ci)};
+        xlOverturnF:xlOverturn(ci),
+        xlBoltF:'4*('+xlOverturn(ci)+')/({P:boltN}*{P:boltCircle})-('+xlVertical(ci)+')/{P:boltN}'};
     }),
     norms:[
       ['BV NR526 R05（2026-01）','Lifting Appliances onboard Ships and Offshore Units','主认证路线：Ch.2 设计载荷/结构/绳索/绞车/液压，Ch.3 近海/水下/载人，Ch.5 试验'],
@@ -1080,6 +1133,7 @@ function compute(pIn){
         '疲劳、焊缝与局部屈曲详细计算及 FEA（送审前补齐）',
         '遥控/驾驶室配置、涂装等级、预算与交期'
       ];
+      if((p.slewGearType||'013')==='013')list.push('参照型号 013.40.2000 的额定静载荷 C0a 样本表未单列，现按同球径 40 档外推估算约 7900kN，订货/复核须厂家确认实际 C0a 与承载曲线（自动选型不推荐估算型号，仅可手动指定复核）');
       if(p.seaArea==='offshore')list.push('近海工况：Hs='+num(p.hs)+'m 下 αCZ/ΨCZ/Cv 与搁置加速度须按规范复核（现为模板值）');
       if(p.chkPersonnel)list.push('载人专项：吊篮额定、冗余制动、环境上限（Hs/风速）与恒张力/AHC 载人锁定确认');
       if(p.chkSubsea)list.push('水下专项：附加质量/水动力阻力、飞溅区动载、放绳长度与绳重实测确认');
@@ -1561,17 +1615,17 @@ function compute(pIn){
     material:{grade:p.material, fy_MPa:num(p.fy), allow_MPa:+f(allow,1)},
     boomSectionCount:secCount,
     boomSections:secs.map(function(s){var k=secKeys(s.index);
-      return {name:s.name,height_mm:s.Z*2,
+      return {name:s.name,height_mm:s.Z*2,heightNote:'按 2×Zmax 近似，实际箱高按图纸',
       Ix_mm4:Math.round(s.Ix),W_mm3:Math.round(s.Ix/s.Z),rootRadius_m:s.root,
       flangeAdd_mm:k.add?num(p[k.add]):0,selfMomentAtRmax_kNm:num(p[k.self])};}),
     strengthening:{section1_flangeAdd_mm:num(p.add1),section2_flangeAdd_mm:num(p.add2),note:'向内加厚，外形不变'},
-    tower:{Ix_mm4:Math.round(num(p.towerIx)*1e9),Z_mm:num(p.towerZ)},
+    tower:{Ix_mm4:Math.round(towerSec.I_mm4),Z_mm:Math.round(towerSec.I_mm4/towerSec.Wmin_mm3),b_mm:num(p.towerB),h_mm:num(p.towerH),note:'按箱型几何算，与塔身校核一致；Ix/Zmax 对照值见参数表'},
     pedestal:{dia_mm:num(p.pedestalDia),wall_mm:num(p.pedestalWall)},
     hoist:{ropeDia_mm:num(p.ropeDia),breaking_kN:num(p.ropeBreak),falls:num(p.falls),
       drumDia_mm:num(p.drumDia),grooveLength_mm:Math.round(rope.grooveLength_mm),
       gearboxMin_kNm:Math.round(rope.drumTorque_kNm*num(p.gearboxSF))},
     luffingCylinder:{bore_mm:num(p.bore),rod_mm:num(p.rod),count:num(p.cylCount),
-      stroke_mm:Math.round(luffCtrl.stroke_m*1000),Tmax_kN:Math.round(luffCtrl.Tmax_kN)},
+      stroke_mm:Math.round(luffCtrl.stroke_m*1000),Tmax_kN:Math.round(luffThrust),manualOverride:num(p.luffManualT)>0},
     slew:{raceDia_mm:eff.raceDia,boltCount:eff.boltN,boltSpec:'M'+eff.boltD+' 10.9',
       boltCircle_m:eff.boltCircle,torqueDry_Nm:tq[0],torqueLub_Nm:tq[1],
       overturn_kNm:Math.round(maxOverturn.overturn_kNm),
@@ -1590,7 +1644,7 @@ function compute(pIn){
           note:'样本库无满足型号，需厂家定制/三排滚柱'}},
     hydraulics:{designPressure_MPa:num(p.designPressure)},
     summary:{controlCase:ctrl.swl_t+'t@'+ctrl.radius_m+'m',maxUtil:+f(ctrl.maxUtil,3),
-      ropeSF:+f(rope.safety,2),luffingTmax_kN:Math.round(luffCtrl.Tmax_kN),
+      ropeSF:+f(rope.safety,2),luffingTmax_kN:Math.round(luffThrust),
       overturn_kNm:Math.round(maxOverturn.overturn_kNm),pass:passN,fail:failN}
   };
 
@@ -1719,7 +1773,10 @@ function buildXlsxBook(p,res,dateStr){
       gearForceAllow:res.eff.gearForceAllow,boltStressArea:res.eff.boltStressArea};
     var synced=res.slewBearing.selected&&p.slewSync&&effMap[k]!=null&&effMap[k]!==v;
     if(effMap[k]!=null&&res.slewBearing.selected&&p.slewSync)v=effMap[k];
+    var NONNEG_XL={extraWeight:1,hs:1,add1:1,add2:1,add3:1,add4:1,add5:1,add6:1,add7:1,root1:1,root2:1,root3:1,root4:1,root5:1,root6:1,root7:1,luffManualT:1,heel:1,trim:1,stowAVert:1,stowAHoriz:1,stowTilt:1,rootMain:1,alphaMin:1};
+    var ANY_XL={rodPerp:1,baseX:1,baseY:1,jibAng:1};
     params.push({key:k,label:label+' ['+k+']',value:v,unit:unit,
+      allowZero:!!NONNEG_XL[k],allowAny:!!ANY_XL[k],
       note:k==='boomSections'?'总节数含主臂；Excel内改节数不增减行，改节数须回网页重新生成'
         :(synced?'同步自所选回转支承，改载荷回网页重选'
         :(typeof DEFAULTS[k]==='number'?'黄色可改，改后活公式重算':'')),
@@ -1887,11 +1944,11 @@ function renderSummary(p,res){
     +(isTeleType(p.craneType)?metric('伸缩臂总节数（含主臂）',res.secCount+' 节（伸缩 '+(res.secCount-1)+' 节）'):'')
     +metric('控制工况',res.ctrl.swl_t+'t @ '+res.ctrl.radius_m+'m')
     +metric('最大利用率（'+res.ctrl.ctrlSection+'）',f(res.ctrl.maxUtil,2),res.ctrl.maxUtil>1)
-    +metric('变幅缸最大推力',f(res.luffCtrl.Tmax_kN,0)+' kN')
+    +metric('变幅缸最大推力'+(num(p.luffManualT)>0?'（手动覆盖）':''),f(res.luffThrust,0)+' kN')
     +metric('最大倾覆力矩',f(res.maxOverturn.overturn_kNm,0)+' kN·m')
     +metric('回转支承选型',res.slewBearing.selected?res.slewBearing.selected.bearing.model:'无满足型号',
       !res.slewBearing.selected||!res.slewBearing.selected.pass)
-    +metric('钢丝绳安全系数',f(res.rope.safety,2),res.rope.safety<4)
+    +metric('钢丝绳安全系数（要求 ≥'+num(p.ropeSfReq)+'）',f(res.rope.safety,2),res.rope.safety<num(p.ropeSfReq))
     +metric('设计动载系数 φ',f(res.phi,2))
     +metric('校核结论',res.passN+' 安全 / '+res.failN+' 不安全',res.failN>0);
   var vl=$('verdictLine');
@@ -2340,7 +2397,7 @@ document.addEventListener('input',function(ev){
   clearTimeout(timer); timer=setTimeout(run,300);
 });
 $('btnRefresh').onclick=run;
-$('btnPrint').onclick=function(){ run(); window.print(); };
+$('btnPrint').onclick=function(){ if(!run()){alert('参数校验未通过，已在页面标出错误字段，修正后再打印。');return;} window.print(); };
 $('btnExcel').onclick=function(){
   if(!run()){alert('参数校验未通过，已在页面标出错误字段，修正后再生成 Excel。');return;}
   var d=new Date(),ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -2351,9 +2408,9 @@ $('btnExcel').onclick=function(){
   a.download='HGDSJ-'+(lastP.model||'crane')+'-计算书-'+todayStr()+'.xlsx';
   a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
 };
-$('btnModelJson').onclick=function(){ run();
+$('btnModelJson').onclick=function(){ if(!run()){alert('参数校验未通过，修正后再导出建模参数。');return;}
   dl('HGDSJ-'+(lastP.model||'crane')+'-建模参数.json',JSON.stringify(lastRes.model,null,2),'application/json'); };
-$('btnModelCsv').onclick=function(){ run();
+$('btnModelCsv').onclick=function(){ if(!run()){alert('参数校验未通过，修正后再导出建模参数。');return;}
   var rows=[['item','value']];
   (function walk(o,pre){ Object.keys(o).forEach(function(k){
     var v=o[k];
@@ -2362,7 +2419,7 @@ $('btnModelCsv').onclick=function(){ run();
   }); })(lastRes.model,'');
   dl('HGDSJ-'+(lastP.model||'crane')+'-建模参数.csv',
      rows.map(function(r){return r.join(',')}).join('\n'),'text/csv'); };
-$('btnSaveParams').onclick=function(){ run();
+$('btnSaveParams').onclick=function(){ if(!run()){alert('参数校验未通过，修正后再保存参数（避免把误填值存成参数文件）。');return;}
   dl('HGDSJ-'+(lastP.model||'crane')+'-参数.json',JSON.stringify(lastP,null,2),'application/json'); };
 $('btnImportParams').onclick=function(){ $('fileImport').click(); };
 $('fileImport').onchange=function(ev){

@@ -152,8 +152,9 @@ function sheetXml(sh,projectName){
   if(sh.validations&&sh.validations.length){
     dv='<dataValidations count="'+sh.validations.length+'">'
       +sh.validations.map(function(v){
-        return '<dataValidation type="decimal" operator="greaterThan" allowBlank="0" showErrorMessage="1" '
-          +'errorTitle="参数校验" error="须填正数，填错请回网页修正后重新生成" sqref="'+v+'"><formula1>0</formula1></dataValidation>';
+        var o=(typeof v==='string')?{ref:v,op:'greaterThan',msg:'须填正数，填错请回网页修正后重新生成'}:v;
+        return '<dataValidation type="decimal" operator="'+o.op+'" allowBlank="0" showErrorMessage="1" '
+          +'errorTitle="参数校验" error="'+esc(o.msg)+'" sqref="'+o.ref+'"><formula1>0</formula1></dataValidation>';
       }).join('')+'</dataValidations>';
   }
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -182,7 +183,9 @@ function buildXlsx(book){
   book.params.forEach(function(pr){
     var r=paramRows.length;
     cellOf[pr.key]="'参数表'!$B$"+(r+1);
-    if(!pr.gen&&typeof pr.value==='number')validations.push('B'+(r+1));
+    if(!pr.gen&&typeof pr.value==='number'&&!pr.allowAny)
+      validations.push({ref:'B'+(r+1),op:pr.allowZero?'greaterThanOrEqual':'greaterThan',
+        msg:pr.allowZero?'须填非负数，填错请回网页修正后重新生成':'须填正数，填错请回网页修正后重新生成'});
     paramRows.push([{v:pr.label,s:ST.label},
       {v:pr.value,s:pr.gen?ST.gen:ST.input},
       {v:pr.unit||'',s:ST.normal},{v:pr.note||'',s:ST.wrap}]);
@@ -271,7 +274,7 @@ function buildXlsx(book){
     [{v:'免责声明',s:ST.label},{v:'初步核算辅助，不替代有限元分析、详细图纸、持证工程师校核与船级社送审。规范只引条款号，模板默认值须按图纸与厂家资料核对。',s:ST.wrap}]
   ];
   // ---- 目录（超链接跳工作表）----
-  var tocNames=['封面','参数表'].concat(chapterSheets.map(function(s){return s.name})).concat(['附录']);
+  var tocNames=['封面','参数表'].concat(chapterSheets.map(function(s){return s.name})).concat(['附录','规范对应']);
   var tocRows=[[{v:'目录（点击跳转工作表）',s:ST.title}]],tocLinks=[];
   tocNames.forEach(function(n,i){
     tocRows.push([{v:(i+1)+'. '+n,s:ST.link}]);
@@ -285,7 +288,7 @@ function buildXlsx(book){
     apRows.push([{v:rw.case,s:ST.normal},{v:rw.ctrlSection,s:ST.normal},
       rw.xlUtilF?{v:rw.util,s:ST.n2,f:subst(rw.xlUtilF,'C'+(r+1))}:{v:+rw.util.toFixed(3),s:ST.n2},
       rw.xlOverturnF?{v:Math.round(rw.overturn),s:ST.n0,f:subst(rw.xlOverturnF,'D'+(r+1))}:{v:Math.round(rw.overturn),s:ST.n0},
-      {v:Math.round(rw.bolt),s:ST.n0},
+      rw.xlBoltF?{v:Math.round(rw.bolt),s:ST.n0,f:subst(rw.xlBoltF,'E'+(r+1))}:{v:Math.round(rw.bolt),s:ST.n0},
       rw.xlUtilF?{v:rw.pass?'安全':'不安全',s:rw.pass?ST.ok:ST.fail,
         f:'IF(C'+(r+1)+'<=1,"安全","不安全")'}:{v:rw.pass?'安全':'不安全',s:rw.pass?ST.ok:ST.fail}]);
   });

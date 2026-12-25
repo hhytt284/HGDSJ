@@ -93,3 +93,12 @@ input:disabled{opacity:.45}
 .slewgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 16px;margin-top:8px;font-size:14px}
 @media(max-width:640px){.slewgrid{grid-template-columns:1fr}}
 label.f input[type=checkbox]{width:auto;justify-self:start;transform:scale(1.25);margin:6px 0}
+
+/* 窄屏：计算书表横向滚动，不撑破页面 */
+@media(max-width:640px){
+  .booktable{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .booktable th,.booktable td{white-space:normal}
+  .booktable td.rescell{white-space:nowrap}
+  table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+}
+@media print{ .booktable,table{display:table;overflow:visible} }

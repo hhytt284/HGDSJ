@@ -164,5 +164,11 @@ if(utilRowF)approx(evalFormula(utilRowF.replace(/&quot;/g,'"'),vals),
   res.slewBearing.selected.bearingUtil,0.01,'xlsx bearing util eval = core');
 ok(normXml.indexOf('支承自动选型')>0,'xlsx normMap slew selection row');
 
+// ---- 全面复查修复：目录含规范对应、参数校验允许 0/负偏移、附录单栓活公式 ----
+ok(normXml.indexOf('规范对应')>0,'toc/norm sheet present');
+ok(param.indexOf('greaterThanOrEqual')>0,'xlsx validation allows zero for nonneg params');
+var apXml=Object.keys(files).map(function(k){return files[k];}).join('');
+ok(apXml.indexOf('附录A')>0,'appendix present');
+
 console.log('export: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

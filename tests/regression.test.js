@@ -184,7 +184,9 @@ ok(errs({boomSections:9}).some(function(e){return e.key==='boomSections'}),'vali
 ok(errs({boomSections:1}).some(function(e){return e.key==='boomSections'}),'validate sections min 2');
 ok(errs({boomSections:2.5}).some(function(e){return e.key==='boomSections'}),'validate sections integer');
 ok(app.validateWarnings(Object.assign({},app.DEFAULTS,{ix1:9})).length>0,'section Ix increase warns');
-ok(app.validateWarnings(app.DEFAULTS).length===0,'default no section warning');
+ok(!app.validateWarnings(app.DEFAULTS).some(function(w){return /Ix 大于上一节/.test(w);}),'default no section Ix warning');
+ok(app.validateWarnings(app.DEFAULTS).some(function(w){return /直径比/.test(w);}),'default diameter-ratio diff warned (annotate only)');
+ok(app.validateWarnings(app.DEFAULTS).some(function(w){return /塔身 Ix/.test(w);}),'default tower Ix/Z mismatch warned');
 // 旧版参数 JSON 无节数字段：默认4节不报错
 var oldP=Object.assign({},app.DEFAULTS);delete oldP.boomSections;delete oldP.ix4;delete oldP.ix7;
 ok(app.validateParams(oldP).length===0,'old JSON validate clean');
@@ -306,6 +308,40 @@ var ch4Text=JSON.stringify(ch4);
 ok(ch4Text.indexOf('载荷谱')>=0&&ch4Text.indexOf('013.60.2000')>=0&&ch4Text.indexOf('013.40.2000')>=0,'book ch4 load spectrum + selected + reference model');
 ok(ch4.blocks.some(function(b){return b.type==='fig'&&b.fig==='slewCurve';}),'book ch4 capacity curve fig');
 ok(rSel.appendix.normMap.some(function(x){return x[0].indexOf('支承自动选型')>=0;}),'normMap slew selection row');
+
+// ---- 全面复查修复（2026-12-25） ----
+// 旧版/缺失字段 JSON 校验不误报；枚举与数量级拦截
+ok(app.validateParams({}).length===0,'validate empty old JSON clean');
+ok(errs({craneType:'foo'}).some(function(e){return e.key==='craneType';}),'validate craneType enum');
+ok(errs({material:'X'}).some(function(e){return e.key==='material';}),'validate material enum');
+ok(errs({windSpeed:1000}).some(function(e){return e.key==='windSpeed';}),'validate windSpeed range');
+ok(errs({allowDiv:0.001}).some(function(e){return e.key==='allowDiv';}),'validate allowDiv range (no fake pass)');
+ok(errs({loadChart:'2,15\n22,3'}).some(function(e){return e.key==='loadChart';}),'validate chart radius >= Rmin');
+// 手动型号无效 compute 不崩溃、如实不安全
+var rBadMan=app.compute(Object.assign({},app.DEFAULTS,{slewBearingMode:'manual',slewBearingModel:'999'}));
+ok(rBadMan.slewBearing.manualInvalid&&rBadMan.failN>0,'manual invalid compute no crash');
+// 估算 C0a 型号不进自动选型（小载荷也不推荐 013.40.2000）
+var rSmall=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,2\n10,1',swl:1,selfMoment:50,otherMoment:10,craneMass:5,boomWeight:30}));
+ok(!rSmall.slewBearing.selected||!rSmall.slewBearing.selected.bearing.c0aEstimated,'auto selection never recommends estimated-C0a model');
+// 选型齿轮裕量与第6章齿轮力一致（同阻力矩口径）
+var gearRow=rSel.chapters[0].rows.filter(function(x){return x.item==='齿轮圆周力';})[0];
+approx(parseFloat(gearRow.result),rSel.slewBearing.selected.gearForce_kN,1,'selection gear force = ch6 gear force');
+// 手动推力覆盖同步摘要/建模参数
+var rManualT=app.compute(Object.assign({},app.DEFAULTS,{luffManualT:2000}));
+ok(rManualT.luffThrust===2000&&rManualT.model.luffingCylinder.Tmax_kN===2000&&rManualT.model.summary.luffingTmax_kN===2000,'manual thrust syncs model/summary');
+// 试验载荷分档（>20t 不再 1.25 倍）
+ok(C.testLoad({swl_t:30}).proof_t===35,'proof tier 30t = SWL+5');
+// 一致性警告：SWL 与载荷表、电机双填
+ok(app.validateWarnings(Object.assign({},app.DEFAULTS,{swl:100})).some(function(w){return /载荷表中无对应工况/.test(w);}),'warn SWL/chart mismatch');
+ok(app.validateWarnings(Object.assign({},app.DEFAULTS,{motorKw:100})).some(function(w){return /主电机总功率/.test(w);}),'warn motorKw mismatch');
+// 待确认含 013.40.2000 C0a
+ok(rSel.appendix.pending.join('').indexOf('013.40.2000')>=0,'pending 013.40.2000 C0a confirm');
+// 边界矩阵无 NaN/Infinity（四机型/节数/专项/极小极大）
+[['telescopic',4],['knuckle',4],['straight',4],['knuckleTelescopic',2],['telescopic',8]].forEach(function(tc){
+  var rr=app.compute(Object.assign({},app.DEFAULTS,{craneType:tc[0],boomSections:tc[1],chkPersonnel:true,chkSubsea:true,chkAHC:true}));
+  var txt=JSON.stringify(rr.chapters);
+  ok(txt.indexOf('NaN')<0&&txt.indexOf('Infinity')<0,'no NaN/Infinity '+tc[0]+'/'+tc[1]);
+});
 
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);
