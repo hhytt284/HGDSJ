@@ -868,6 +868,435 @@ function compute(pIn){
     })()
   };
 
+  // ---------- 传统计算书版式重组（章节编号/灰底结果格/红字关键值/结论"安全"） ----------
+  // 只重排版式：判定行与上面 ch1/ch2/ch3 一一对应（pick 标记已用），不增不减判定项；
+  // 新增的均为参数/中间量信息行（pass=null）。公式口径保持 BV NR526 + API 2C 包络。
+  var usedSrc=[];
+  function pick(cat,item){
+    for(var i=0;i<allRows.length;i++){
+      if(allRows[i].cat===cat&&allRows[i].item===item&&usedSrc.indexOf(allRows[i])<0){
+        usedSrc.push(allRows[i]);return allRows[i];
+      }
+    }
+    return null;
+  }
+  function brow(no,src,opts){
+    if(!src)return null;
+    var r={no:no,cat:src.cat,item:src.item,formula:src.formula,result:src.result,
+      unit:src.unit,pass:src.pass,key:!!(opts&&opts.key),
+      verdict:src.pass===true?'安全':(src.pass===false?'不安全':src.verdict)};
+    if(src.xlF)r.xlF=src.xlF;
+    if(src.xlVerdictF)r.xlVerdictF=src.xlVerdictF;
+    if(src.resultNum!=null)r.resultNum=src.resultNum;
+    if(src.fmt)r.fmt=src.fmt;
+    if(opts&&opts.item)r.item=opts.item;
+    if(opts&&opts.formula)r.formula=opts.formula;
+    return r;
+  }
+  function irow(no,item,formula,result,unit,key){
+    return {no:no,cat:'',item:item,formula:formula,result:result,unit:unit,
+      verdict:'—',pass:null,key:!!key};
+  }
+  function P(no,cat,item,opts){return brow(no,pick(cat,item),opts);}
+  function H(no,title,red){return {type:'heading',no:no,title:title,red:!!red};}
+  function RB(rows){return {type:'rows',rows:rows.filter(function(r){return !!r;})};}
+  function FIG(fig,title,data){return {type:'fig',fig:fig,title:title,data:data||{}};}
+  function NOTE(text){return {type:'note',text:text};}
+  function secGeom(sec){
+    var scale=sec.Z/num(p.zMain,456);
+    var b=Math.round(num(p.boomB)*scale),h=sec.Z*2;
+    var k=secKeys(sec.index),add=k.add?num(p[k.add]):0;
+    var tfT=Math.round((num(p.boomTfTop)*scale+add)*10)/10;
+    var tfB=Math.round((num(p.boomTfBot)*scale+add)*10)/10;
+    var twS=Math.round(num(p.boomTw)*scale*10)/10;
+    var A=2*b*((tfT+tfB)/2)+2*Math.max(h-tfT-tfB,0)*twS;
+    return {b:b,h:h,tfTop:tfT,tfBot:tfB,tw:twS,add:add,A:A,W:sec.Ix/sec.Z};
+  }
+  var bookChapters=[];
+  function chapter(no,title,sheet,blocks){
+    bookChapters.push({no:no,title:title,sheet:sheet,blocks:blocks});
+  }
+  // ----- 1 概述 -----
+  chapter('1','概述','1概述与参数',[
+    H('1.1','规范依据'),
+    NOTE('本计算书按 BV NR526（船用起重设备）现行版口径编制，动载系数与 API Spec 2C '
+      +'Cv 并行比较取包络；CCS《船舶与海上设施起重设备规范》作国内送审口径对照；'
+      +'负荷试验与检验参照 SOLAS II-1/3-13。规范只引条款号，条文以持证版原文为准（见附录规范出处表）。'),
+    RB([
+      irow('1.1.1','起重机型式','液压'+TYPE_NAMES[type]+(isTele?'，伸缩臂总节数 '+secCount+' 节（含主臂）':''),
+        p.model,'—'),
+      irow('1.1.2','作业区域',p.seaArea==='offshore'?'近海作业':'港区遮蔽水域作业',
+        'Hs = '+num(p.hs),'m'),
+      irow('1.1.3','工作风速','作业风速上限（模板值，按合同/规范确认）',f(num(p.windSpeed),0),'m/s'),
+      irow('1.1.4','船体倾斜','横倾 / 纵倾（作业状态）',num(p.heel)+' / '+num(p.trim),'°')
+    ]),
+    H('1.2','动载系数'),
+    NOTE('作业系数 ψd 按甲板起重机口径取 '+f(num(p.psiD),2)+'（抓斗作业另行加大）；起升系数 ψh='
+      +f(num(p.psiH),2)+'。BV 合成系数 ψd·ψh 与 API Cv 是两套口径的总倍数，取大者控制，不叠加相乘。'),
+    RB([
+      P('1.2.1','动载口径','BV 合成系数 ψd·ψh'),
+      P('1.2.2','动载口径','API 2C 动载系数 Cv'),
+      P('1.2.3','动载口径','设计动载系数 φ',{key:true}),
+      P('1.2.4','动载口径','BV 折减系数 K'),
+      P('1.2.5','动载口径','BV 总倍数 α上·ΨCZ')
+    ]),
+    H('1.3','材料与许用应力'),
+    RB([
+      irow('1.3.1','臂架材料','牌号（模板值，按材料证书确认）',p.material,'—'),
+      P('1.3.2','材料','牌号与屈服强度对照'),
+      irow('1.3.3','屈服强度 σs','σs',f(num(p.fy),0),'MPa'),
+      P('1.3.4','材料','许用应力 [σ]',{key:true})
+    ]),
+    H('1.4','控制工况'),
+    RB([P('1.4.1','总体','控制工况')]),
+    H('1.5','专项开关判定（勾选后计入）'),
+    RB([
+      P('1.5.1','专项判定','水下 SWL 上限（额定半径）'),
+      P('1.5.2','专项判定','载人总重上限'),
+      P('1.5.3','专项判定','载人绳安全系数'),
+      P('1.5.4','专项判定','恒张力功率初筛')
+    ])
+  ]);
+  // ----- 2 主要技术参数 -----
+  var ch2blocks=[RB(chart.map(function(c,i){
+      return irow('2.1.'+(i+1),'安全工作载荷 SWL（工况 '+(i+1)+'）',
+        'SWL @ R = '+c.radius_m+' m',f(c.swl_t,1),'t',true);
+    }).concat([
+      irow('2.2','工作半径','Rmin ~ Rmax',num(p.rMin)+' ~ '+num(p.rMax),'m'),
+      irow('2.3','起升高度','吊钩行程（甲板以上）',f(num(p.liftHeight),0),'m'),
+      irow('2.4','起升速度','满载起升速度',f(num(p.hoistSpeed),0),'m/min'),
+      irow('2.5','回转速度','回转速度',f(num(p.slewSpeed),2),'r/min'),
+      irow('2.6','回转角度','360° 全回转',360,'°'),
+      irow('2.7','臂架仰角范围','变幅仰角扫描范围',num(p.alphaMin)+' ~ '+num(p.alphaMax),'°'),
+      irow('2.8','横倾 / 纵倾','作业状态',num(p.heel)+' / '+num(p.trim),'°'),
+      irow('2.9','整机重量','含臂架、基柱、泵站（模板值）',f(num(p.craneMass),1),'t'),
+      irow('2.10','主电机功率',num(p.motorCount)+' 台 × '+num(p.motorEach)+' kW',
+        f(motorTotal,0),'kW'),
+      irow('2.11','电制','待确认（见待确认清单）','AC 440V/60Hz 或 380V/50Hz','—'),
+      irow('2.12','液压系统设计压力','p',f(num(p.designPressure),0),'MPa')
+    ])),
+    H('2.13','负荷试验与力矩限制'),
+    RB([
+      P('2.13.1','试验与限制','负荷试验载荷'),
+      P('2.13.2','试验与限制','力矩限制器定值')
+    ])];
+  chapter('2','主要技术参数','1概述与参数',ch2blocks);
+  // ----- 3 臂架强度计算 -----
+  var ch3blocks=[];
+  var armAtCtrl=null;
+  (function(){
+    var a=luffCtrl.alphaAtMax*Math.PI/180;
+    var Ax=num(p.rodAlong)*Math.cos(a)-num(p.rodPerp)*Math.sin(a);
+    var Ay=num(p.rodAlong)*Math.sin(a)+num(p.rodPerp)*Math.cos(a);
+    var dx=num(p.baseX)-Ax,dy=num(p.baseY)-Ay,L=Math.hypot(dx,dy);
+    armAtCtrl=Math.abs(Ax*dy/L-Ay*dx/L);
+  })();
+  ch3blocks.push(H('3.1','变幅力计算'));
+  ch3blocks.push(FIG('luffGeo','图 3-1 变幅机构几何（铰点 O/A/B）',{}));
+  ch3blocks.push(RB([
+    irow('3.1.1','缸筒铰点 B 横距 a','a = |xB|（臂架铰点 O 为原点）',f(Math.abs(num(p.baseX)),3),'m'),
+    irow('3.1.2','缸筒铰点 B 纵距 b','b = |yB|',f(Math.abs(num(p.baseY)),3),'m'),
+    irow('3.1.3','缸杆铰点 A 垂直偏距 c','c = |垂直偏移|',f(Math.abs(num(p.rodPerp)),3),'m'),
+    irow('3.1.4','缸杆铰点 A 沿臂距 d','d',f(num(p.rodAlong),3),'m'),
+    irow('3.1.5','控制仰角 α','推力包络工况仰角扫描取最大',f(luffCtrl.alphaAtMax,0),'°'),
+    irow('3.1.6','油缸力臂 h(α)','h = |Ax·(yB−Ay) − Ay·(xB−Ax)| / |AB|',f(armAtCtrl,3),'m'),
+    P('3.1.7','变幅机构','变幅缸最大推力（仰角扫描）',{key:true,item:'变幅缸最大推力 Tmax'}),
+    P('3.1.8','变幅机构','T(α) 控制仰角复算'),
+    P('3.1.9','变幅机构','变幅缸行程')
+  ]));
+  var caseNo=1;
+  caseResults.forEach(function(c,ci){
+    caseNo++;
+    ch3blocks.push(H('3.'+caseNo,'起升半径 '+c.radius_m+' m、载荷 '+c.swl_t+' t 时各节臂强度',true));
+    ch3blocks.push(FIG('boomSide','图 3-'+caseNo+' 臂架侧视图（'+c.swl_t+'t @ '+c.radius_m+'m）',
+      {caseIdx:ci}));
+    c.sections.forEach(function(r,ri){
+      var sec=secs[r.index],g=secGeom(sec);
+      var sub='3.'+caseNo+'.'+(ri+1);
+      var Qd=phi*(c.swl_t+hook)*9.81;
+      var lever=Math.max(0,c.radius_m-sec.root);
+      var Mload=Qd*lever,Mself=r.M_kNm-Mload;
+      ch3blocks.push(H(sub,sec.name));
+      ch3blocks.push(FIG('section','图 '+sub+' '+sec.name+'截面',{secIdx:sec.index}));
+      ch3blocks.push(H(sub+'.1','截面特性'));
+      ch3blocks.push(RB([
+        irow(sub+'.1.1','截面宽 × 高','b × h（模板截面尺寸，须按图纸核对）',
+          g.b+' × '+g.h,'mm'),
+        irow(sub+'.1.2','翼缘厚（上/下）','tf 上 / tf 下'+(g.add?'（含向内加厚 '+g.add+'mm）':''),
+          g.tfTop+' / '+g.tfBot,'mm'),
+        irow(sub+'.1.3','腹板厚（单侧）','tw',g.tw,'mm'),
+        irow(sub+'.1.4','截面面积 A','A ≈ 2b·tf + 2(h−tf上−tf下)·tw',f(g.A/100,1),'cm²'),
+        irow(sub+'.1.5','惯性矩 Ix','Ix（强度计算采用值）',f(sec.Ix/1e9,3),'×10⁹ mm⁴'),
+        irow(sub+'.1.6','抗弯截面模量 W','W = Ix / Zmax，Zmax = '+sec.Z+' mm',
+          f(g.W/1e6,3),'×10⁶ mm³')
+      ]));
+      ch3blocks.push(H(sub+'.2','弯矩计算'));
+      ch3blocks.push(RB([
+        irow(sub+'.2.1','设计吊载 Q','Q = φ(SWL+钩重)g = '+f(phi,2)+'×('+c.swl_t+'+'+f(hook,2)+')×9.81',
+          f(Qd,1),'kN'),
+        irow(sub+'.2.2','吊载力臂','R − 根部半径 = '+c.radius_m+' − '+sec.root,f(lever,2),'m'),
+        irow(sub+'.2.3','吊载弯矩','M1 = Q × 力臂',f(Mload,0),'kN·m'),
+        irow(sub+'.2.4','臂架自重弯矩','M2（自重弯矩@Rmax 随伸出程度缩放，模板近似）',
+          f(Mself,0),'kN·m'),
+        irow(sub+'.2.5','截面总弯矩 M','M = M1 + M2',f(r.M_kNm,0),'kN·m',true)
+      ]));
+      ch3blocks.push(H(sub+'.3','强度校核'));
+      ch3blocks.push(RB([
+        brow(sub+'.3.1',pick('臂架强度',c.swl_t+'t@'+c.radius_m+'m '+r.name),
+          {key:true,item:sec.name+'弯曲应力 σ'}),
+        irow(sub+'.3.2','许用应力 [σ]','[σ] = σs/(β·n)',f(allow,1),'MPa'),
+        irow(sub+'.3.3','利用率','σ / [σ]',f(r.util,3),'—',true)
+      ]));
+    });
+  });
+  var next3=caseNo+1;
+  if(kn){
+    ch3blocks.push(H('3.'+next3,'折臂机构专项',true));
+    ch3blocks.push(RB([
+      P('3.'+next3+'.1','折臂机构','折臂铰点弯矩'),
+      P('3.'+next3+'.2','折臂机构','折臂缸推力',{key:true}),
+      P('3.'+next3+'.3','折臂机构','折臂工作半径'),
+      P('3.'+next3+'.4','折臂结构','前臂应力',{key:true}),
+      P('3.'+next3+'.5','折臂结构','主臂根部应力',{key:true})
+    ]));
+    next3++;
+  }
+  if(type==='straight'){
+    ch3blocks.push(H('3.'+next3,'机型说明'));
+    ch3blocks.push(RB([P('3.'+next3+'.1','机型说明','直臂吊')]));
+    next3++;
+  }
+  ch3blocks.push(H('3.'+next3,'主臂截面复核与载荷组合'));
+  ch3blocks.push(RB([
+    P('3.'+next3+'.1','主臂截面','主臂箱型截面几何'),
+    P('3.'+next3+'.2','主臂截面','主臂组合应力 σcp',{key:true}),
+    P('3.'+next3+'.3','主臂截面','主臂整体屈曲'),
+    P('3.'+next3+'.4','局部稳定','翼缘板局部屈曲临界应力'),
+    P('3.'+next3+'.5','偏摆','偏摆侧向力/侧向弯矩'),
+    P('3.'+next3+'.6','载荷组合','工况Ⅰ 正常作业（控制截面）'),
+    P('3.'+next3+'.7','载荷组合','工况Ⅱ 动载+风载（控制截面）'),
+    P('3.'+next3+'.8','载荷组合','工况Ⅳ 静载试验（控制工况）')
+  ]));
+  next3++;
+  if(isTele){
+    ch3blocks.push(H('3.'+next3,'伸缩机构与滑块'));
+    ch3blocks.push(RB([
+      P('3.'+next3+'.1','伸缩机构','伸缩缸推力估算（单节）'),
+      P('3.'+next3+'.2','伸缩机构','伸缩缸工作压力'),
+      P('3.'+next3+'.3','零件','伸缩滑块比压')
+    ]));
+  }
+  chapter('3','臂架强度计算','3臂架强度',ch3blocks);
+  // ----- 4 回转支承与倾覆力矩 -----
+  chapter('4','回转支承与倾覆力矩','4回转支承',[
+    H('4.1','倾覆力矩与垂向力'),
+    RB([
+      P('4.1.1','回转机构','最大倾覆力矩',{key:true}),
+      P('4.1.2','回转机构','垂直载荷 V')
+    ]),
+    H('4.2','支承选型（当量载荷）'),
+    RB([
+      P('4.2.1','回转机构','回转支承当量载荷 Fa′/M′'),
+      P('4.2.2','回转机构','支承轴向力校核'),
+      P('4.2.3','回转机构','支承倾覆力矩校核')
+    ]),
+    H('4.3','支承参数'),
+    RB([
+      irow('4.3.1','滚道直径','支承滚道中心圆直径',f(num(p.raceDia),0),'mm'),
+      irow('4.3.2','许用轴向力 / 倾覆力矩','厂家载荷曲线模板值，选型须落双曲线',
+        f(num(p.raceFaAllow),0)+' / '+f(num(p.raceMAllow),0),'kN / kN·m'),
+      irow('4.3.3','联接螺栓','数量 × 规格',num(p.boltN)+' × M'+num(p.boltD),'—'),
+      irow('4.3.4','螺栓分布圆直径','D',f(num(p.boltCircle),3),'m')
+    ]),
+    H('4.4','螺栓载荷'),
+    RB([P('4.4.1','回转机构','单栓最大载荷',{key:true})])
+  ]);
+  // ----- 5 起升机构 -----
+  chapter('5','起升机构','5起升机构',[
+    H('5.1','钢丝绳拉力'),
+    RB([
+      P('5.1.1','起升机构','静载荷 Q0'),
+      P('5.1.2','起升机构','钢丝绳最大张力 Smax',{key:true}),
+      P('5.1.3','起升机构','钢丝绳安全系数',{key:true}),
+      P('5.1.4','起升机构','钢丝绳破断需求')
+    ]),
+    H('5.2','卷筒'),
+    RB([
+      P('5.2.1','起升机构','卷筒最小直径'),
+      P('5.2.2','起升机构','滑轮最小直径'),
+      P('5.2.3','起升机构','卷筒扭矩',{key:true}),
+      P('5.2.4','起升机构','卷筒绳槽长度（容绳初筛）'),
+      P('5.2.5','起升机构','卷筒入绳偏角'),
+      P('5.2.6','起升机构','卷筒转速')
+    ]),
+    H('5.3','减速机'),
+    RB([P('5.3.1','起升机构','起升减速机选型')]),
+    H('5.4','起升马达'),
+    RB([
+      P('5.4.1','起升机构','起升马达扭矩/转速'),
+      P('5.4.2','起升机构','起升马达排量/流量')
+    ]),
+    H('5.5','功率与流量'),
+    RB([P('5.5.1','电机泵站','起升功率初筛')]),
+    H('5.6','电机与液压泵'),
+    RB([
+      P('5.6.1','电机泵站','各机构功率汇总'),
+      P('5.6.2','电机泵站','同时工作功率校核'),
+      P('5.6.3','电机泵站','泵流量校核'),
+      P('5.6.4','电机泵站','泵需求排量'),
+      P('5.6.5','电机泵站','系统压力校核'),
+      P('5.6.6','电机泵站','泵/溢流压力等级')
+    ])
+  ]);
+  // ----- 6 回转机构 -----
+  chapter('6','回转机构','6回转机构',[
+    H('6.1','回转阻力矩'),
+    RB([
+      P('6.1.1','回转机构','回转摩擦阻力矩'),
+      P('6.1.2','回转机构','风/倾斜/惯性阻力矩'),
+      P('6.1.3','回转机构','回转总阻力矩',{key:true})
+    ]),
+    H('6.2','减速机与齿轮'),
+    RB([
+      P('6.2.1','回转机构','回转减速机扭矩'),
+      P('6.2.2','回转机构','齿轮圆周力')
+    ]),
+    H('6.3','回转马达'),
+    RB([P('6.3.1','回转机构','回转马达扭矩/转速/排量/流量')]),
+    H('6.4','制动器'),
+    RB([P('6.4.1','回转机构','制动器安全系数',{key:true})]),
+    H('6.5','回转功率'),
+    RB([irow('6.5.1','回转功率','阻力矩 × 回转角速度 / 效率（初筛）',
+      f(slewF.power_kW,1),'kW')])
+  ]);
+  // ----- 7 变幅油缸 -----
+  chapter('7','变幅油缸','7变幅油缸',[
+    FIG('cylForce','图 7-1 变幅油缸受力',{}),
+    H('7.1','油缸推力'),
+    RB([
+      irow('7.1.1','变幅缸最大推力 Tmax','见 3.1.7（仰角扫描包络）',
+        f(luffThrust,0),'kN',true),
+      irow('7.1.2','油缸数量 / 缸径 / 杆径','n × ØD / Ød',
+        num(p.cylCount)+' × Ø'+num(p.bore)+' / Ø'+num(p.rod),'mm')
+    ]),
+    H('7.2','缸径与工作压力'),
+    RB([
+      P('7.2.1','变幅机构','变幅缸需求缸径'),
+      P('7.2.2','变幅机构','变幅工作压力',{key:true})
+    ]),
+    H('7.3','活塞杆屈曲'),
+    RB([P('7.3.1','变幅机构','活塞杆屈曲安全系数',{key:true})]),
+    H('7.4','流量与速度'),
+    RB([
+      P('7.4.1','变幅机构','变幅伸/缩流量'),
+      irow('7.4.2','变幅行程 / 伸缩时间','行程（3.1.9）/ 伸出·缩回时间',
+        f(luffCtrl.stroke_m,2)+' m / '+num(p.extendTime)+'·'+num(p.retractTime)+' s','—')
+    ])
+  ]);
+  // ----- 8 钢丝绳与轴 -----
+  var ropeCaseRows=caseResults.map(function(c,i){
+    var S=phi*(c.swl_t+hook)*9.81/num(p.falls,1)/Math.pow(num(p.eta,0.98),num(p.guides,1));
+    return irow('8.1.'+(i+1),'工况 '+c.swl_t+'t @ '+c.radius_m+'m 绳张力 / 安全系数',
+      'S = φ(SWL+钩重)g/倍率/η^导向；SF = 破断/S',
+      f(S,0)+' kN / '+f(num(p.ropeBreak)/S,2),'—',c.swl_t===maxSwl.swl_t);
+  });
+  chapter('8','钢丝绳与轴','8钢丝绳与轴',[
+    H('8.1','钢丝绳安全系数（逐工况）'),
+    RB(ropeCaseRows.concat([
+      irow('8.1.'+(caseResults.length+1),'钢丝绳规格','直径 / 破断拉力 / 要求安全系数',
+        'Ø'+num(p.ropeDia)+' / '+num(p.ropeBreak)+'kN / ≥'+num(p.ropeSfReq),'—')
+    ])),
+    H('8.2','滑轮轴'),
+    RB([
+      P('8.2.1','零件','滑轮轴弯曲应力'),
+      P('8.2.2','零件','滑轮轴挤压')
+    ])
+  ]);
+  // ----- 9 基柱与塔身 -----
+  chapter('9','基柱强度','9基柱与塔身',[
+    H('9.1','基柱截面特性'),
+    FIG('pedestal','图 9-1 基柱筒体截面',{}),
+    RB([
+      irow('9.1.1','筒体外径 × 壁厚','D × t',num(p.pedestalDia)+' × '+num(p.pedestalWall),'mm'),
+      irow('9.1.2','截面面积 A','A = π(D²−d²)/4',f(pedA/100,1),'cm²'),
+      irow('9.1.3','抗弯截面模量 W','W = π(D⁴−d⁴)/(32D)',f(pedW/1e6,2),'×10⁶ mm³')
+    ]),
+    H('9.2','压弯组合应力'),
+    RB([P('9.2.1','基柱','基柱筒体组合应力',{key:true})]),
+    H('9.3','圆筒壳屈曲'),
+    RB([P('9.3.1','基柱','圆筒壳屈曲临界应力')]),
+    H('9.4','塔身'),
+    RB([
+      P('9.4.1','塔身','塔身截面几何'),
+      P('9.4.2','塔身','塔身组合应力 σcp',{key:true}),
+      P('9.4.3','塔身','塔身整体屈曲')
+    ])
+  ]);
+  // ----- 10 耳板与销轴 -----
+  chapter('10','耳板与销轴','10耳板与销轴',[
+    FIG('earPin','图 10-1 耳板与销轴示意',{}),
+    H('10.1','变幅销轴与耳板'),
+    RB([
+      P('10.1.1','零件','变幅销轴剪应力',{key:true}),
+      P('10.1.2','零件','耳板挤压应力')
+    ]),
+    H('10.2','臂架支撑轴'),
+    RB([
+      P('10.2.1','零件','臂架支撑轴弯曲应力'),
+      P('10.2.2','零件','臂架支撑轴剪/挤压')
+    ]),
+    H('10.3','油缸轴与轴承'),
+    RB([
+      P('10.3.1','零件','变幅油缸轴弯曲应力'),
+      P('10.3.2','零件','臂架轴承静载安全系数')
+    ])
+  ]);
+  // ----- 11 回转支承螺栓 -----
+  chapter('11','回转支承螺栓','11支承螺栓',[
+    H('11.1','预紧力与预紧力矩'),
+    RB([
+      P('11.1.1','回转机构','螺栓预紧力'),
+      irow('11.1.2','预紧力矩（干 / 润滑）',num(p.boltN)+'×M'+num(p.boltD)+' 10.9 级（模板表值）',
+        tq[0]+' / '+tq[1],'N·m'),
+      P('11.1.3','回转机构','预紧比校核')
+    ]),
+    H('11.2','螺栓应力与接合面'),
+    RB([
+      P('11.2.1','回转机构','螺栓拉应力',{key:true}),
+      P('11.2.2','回转机构','接合面分离安全系数')
+    ])
+  ]);
+  // ----- 12 搁置状态（工况Ⅲ，独立章） -----
+  chapter('12','搁置状态（工况Ⅲ）','12搁置状态',[
+    FIG('stowed','图 12-1 搁置状态',{}),
+    H('12.1','搁置风载'),
+    RB([
+      P('12.1.1','搁置风载','风压 q'),
+      P('12.1.2','搁置风载','风力 F'),
+      P('12.1.3','搁置风载','搁置倾覆力矩',{key:true})
+    ]),
+    H('12.2','船体运动合成'),
+    RB([
+      P('12.2.1','搁置工况Ⅲ','垂向合力 Q'),
+      P('12.2.2','搁置工况Ⅲ','工况A 横向剪力/弯矩'),
+      P('12.2.3','搁置工况Ⅲ','工况A 截面 σcp'),
+      P('12.2.4','搁置工况Ⅲ','工况B 纵向剪力/弯矩'),
+      P('12.2.5','搁置工况Ⅲ','工况B 截面 σcp')
+    ]),
+    H('12.3','搁置支座与销'),
+    RB([
+      P('12.3.1','搁置工况Ⅲ','搁置支座反力'),
+      P('12.3.2','搁置工况Ⅲ','搁置销弯曲应力'),
+      P('12.3.3','搁置工况Ⅲ','搁置支座侧板挤压')
+    ])
+  ]);
+  var bookUnused=allRows.filter(function(r){return usedSrc.indexOf(r)<0;});
+  var bookVerdictRows=[];
+  bookChapters.forEach(function(ch){ch.blocks.forEach(function(b){
+    if(b.type==='rows')b.rows.forEach(function(r){if(r.pass!=null)bookVerdictRows.push(r);});
+  });});
+
+
   var model={
     project:p.project, model:p.model, docNo:p.docNo, version:p.version,
     craneType:type, craneTypeName:TYPE_NAMES[type],
@@ -898,7 +1327,7 @@ function compute(pIn){
   return {p:p,secCount:secCount,chart:chart,phi:phi,bvPhi:bvPhi,allow:allow,secs:secs,caseResults:caseResults,
     ctrl:ctrl,maxOverturn:maxOverturn,maxSwl:maxSwl,rope:rope,luffCtrl:luffCtrl,cyl:cyl,
     chapters:chapters,appendix:appendix,passN:passN,failN:failN,model:model,
-    kn:kn,tele:tele,stowed:st,luffThrust:luffThrust,daf:dafR,chartDetail:chartDetail,
+    kn:kn,tele:tele,stowed:st,luffThrust:luffThrust,bookChapters:bookChapters,bookUnused:bookUnused,bookVerdictRows:bookVerdictRows,secGeom:secGeom,daf:dafR,chartDetail:chartDetail,
     hoist:hoistR,cylFull:cylF,slewFull:slewF,powerPump:pp,stowedFull:stowF,
     personnel:pers,constantTension:ct,towerSec:towerSec,boomSec:boomSec,luffCtrlIdx:luffCtrlIdx,stowSupport:stowSup};
 }
@@ -920,7 +1349,7 @@ function buildExcel(p,res,dateStr){
     xlRow([xlCell('编制'),xlCell(p.author||''),xlCell('校对'),xlCell(p.checker||''),xlCell('审核'),xlCell(p.approver||'')]),
     xlRow([xlCell('载荷表'),xlCell(res.chart.map(function(c){return c.swl_t+'t@'+c.radius_m+'m'}).join(' / '))]),
     xlRow([xlCell('控制工况'),xlCell(res.ctrl.swl_t+'t @ '+res.ctrl.radius_m+'m（'+res.ctrl.ctrlSection+'，利用率 '+f(res.ctrl.maxUtil,2)+'）')]),
-    xlRow([xlCell('校核结论'),xlCell(res.passN+' 项满足 / '+res.failN+' 项不满足')]),
+    xlRow([xlCell('校核结论'),xlCell(res.passN+' 项安全 / '+res.failN+' 项不安全')]),
     xlRow([xlCell('免责声明'),xlCell('初步核算辅助，不替代有限元分析、详细图纸、持证工程师校核与船级社送审。规范只引条款号，模板默认值须按图纸与厂家资料核对。')])
   ];
   sheets.push({name:'封面',rows:cover,widths:[110,260,110,220]});
@@ -932,31 +1361,44 @@ function buildExcel(p,res,dateStr){
     if(allSec1[k]&&!act1[k])return;
     paramRows.push(xlRow([xlCell(LABELS[k]||k),xlCell(p[k])])); });
   sheets.push({name:'参数',rows:paramRows,widths:[200,420]});
-  res.chapters.forEach(function(ch){
-    var rows=[xlRow([xlCell('类别','hdr'),xlCell('项目','hdr'),xlCell('公式','hdr'),
-      xlCell('结果','hdr'),xlCell('单位','hdr'),xlCell('结论','hdr')])];
-    ch.rows.forEach(function(r){
-      rows.push(xlRow([xlCell(r.cat),xlCell(r.item),xlCell(r.formula),xlCell(r.result),xlCell(r.unit),
-        xlCell(r.verdict, r.pass===false?'fail':(r.pass===true?'ok':null))]));
+  // 传统版式：按章拆表（1/2 章同表），列=编号/项目/符号或公式/数值/单位/结论
+  var groups=[],byName={};
+  (res.bookChapters||[]).forEach(function(ch){
+    if(!byName[ch.sheet]){byName[ch.sheet]={name:ch.sheet,rows:[
+      xlRow([xlCell('编号','hdr'),xlCell('项目','hdr'),xlCell('符号或公式','hdr'),
+        xlCell('数值','hdr'),xlCell('单位','hdr'),xlCell('结论','hdr')])],
+      widths:[70,190,330,130,80,90]};groups.push(byName[ch.sheet]);}
+    var sh=byName[ch.sheet];
+    sh.rows.push(xlRow([xlCell(ch.no,'chap'),xlCell(ch.title,'chap')]));
+    ch.blocks.forEach(function(b){
+      if(b.type==='heading')sh.rows.push(xlRow([xlCell(b.no,b.red?'headRed':'sub'),xlCell(b.title,b.red?'headRed':'sub')]));
+      else if(b.type==='note')sh.rows.push(xlRow([xlCell('说明','note'),xlCell(b.text,'note')]));
+      else if(b.type==='fig')sh.rows.push(xlRow([xlCell('图','note'),xlCell(b.title,'note'),
+        xlCell('示意图见网页版计算书预览（Excel 未内嵌图片）','note')]));
+      else if(b.type==='rows')b.rows.forEach(function(r){
+        sh.rows.push(xlRow([xlCell(r.no),xlCell(r.item),xlCell(r.formula),
+          xlCell(r.result,r.key?'key':'res'),xlCell(r.unit),
+          xlCell(r.verdict,r.pass===false?'fail':(r.pass===true?'ok':null))]));
+      });
     });
-    sheets.push({name:ch.title.replace(/\s/g,''),rows:rows,widths:[90,190,330,130,70,170]});
   });
-  var ap=[xlRow([xlCell('多工况载荷表逐行结果','title')]),
+  groups.forEach(function(g){sheets.push(g);});
+  var ap=[xlRow([xlCell('附录','title')]),xlRow([xlCell('附录A 多工况载荷表逐行结果','title')]),
     xlRow([xlCell('工况','hdr'),xlCell('控制截面','hdr'),xlCell('最大利用率','hdr'),
       xlCell('倾覆力矩 kN·m','hdr'),xlCell('单栓载荷 kN','hdr'),xlCell('结论','hdr')])];
   res.appendix.loadRows.forEach(function(r){
     ap.push(xlRow([xlCell(r.case),xlCell(r.ctrlSection),xlCell(+f(r.util,3)),
       xlCell(Math.round(r.overturn)),xlCell(Math.round(r.bolt)),
-      xlCell(r.pass?'满足':'不满足',r.pass?'ok':'fail')]));
+      xlCell(r.pass?'安全':'不安全',r.pass?'ok':'fail')]));
   });
-  ap.push(xlRow([xlCell('校核结论汇总','title')]),
-    xlRow([xlCell('满足项数'),xlCell(res.passN),xlCell('不满足项数'),xlCell(res.failN)]),
-    xlRow([xlCell('规范出处（只引条款号）','title')]),
+  ap.push(xlRow([xlCell('附录B 校核结论汇总','title')]),
+    xlRow([xlCell('安全项数'),xlCell(res.passN),xlCell('不安全项数'),xlCell(res.failN)]),
+    xlRow([xlCell('附录C 规范出处（只引条款号）','title')]),
     xlRow([xlCell('规范','hdr'),xlCell('名称','hdr'),xlCell('本计算书用途','hdr')]));
   res.appendix.norms.forEach(function(n){ ap.push(xlRow([xlCell(n[0]),xlCell(n[1]),xlCell(n[2])])); });
-  ap.push(xlRow([xlCell('待确认清单','title')]));
+  ap.push(xlRow([xlCell('附录D 待确认清单','title')]));
   res.appendix.pending.forEach(function(t,i){ ap.push(xlRow([xlCell(i+1),xlCell(t)])); });
-  sheets.push({name:'4附录',rows:ap,widths:[150,150,110,130,110,110]});
+  sheets.push({name:'附录',rows:ap,widths:[150,150,110,130,110,110]});
 
   var xml='<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n'
     +'<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" '
@@ -966,6 +1408,12 @@ function buildExcel(p,res,dateStr){
     +'<Style ss:ID="hdr"><Font ss:Bold="1" ss:Color="#14532D"/><Interior ss:Color="#E3EFE6" ss:Pattern="Solid"/></Style>'
     +'<Style ss:ID="ok"><Font ss:Bold="1" ss:Color="#137333"/></Style>'
     +'<Style ss:ID="fail"><Font ss:Bold="1" ss:Color="#B3261E"/></Style>'
+    +'<Style ss:ID="res"><Interior ss:Color="#D9D9D9" ss:Pattern="Solid"/><Alignment ss:Horizontal="Right"/></Style>'
+    +'<Style ss:ID="key"><Font ss:Bold="1" ss:Color="#C00000"/><Interior ss:Color="#D9D9D9" ss:Pattern="Solid"/><Alignment ss:Horizontal="Right"/></Style>'
+    +'<Style ss:ID="chap"><Font ss:Bold="1" ss:Size="13" ss:Color="#FFFFFF"/><Interior ss:Color="#166534" ss:Pattern="Solid"/></Style>'
+    +'<Style ss:ID="sub"><Font ss:Bold="1"/><Interior ss:Color="#DCE8DE" ss:Pattern="Solid"/></Style>'
+    +'<Style ss:ID="headRed"><Font ss:Bold="1" ss:Size="12" ss:Color="#C00000"/><Interior ss:Color="#F2F2F2" ss:Pattern="Solid"/></Style>'
+    +'<Style ss:ID="note"><Interior ss:Color="#F2F2F2" ss:Pattern="Solid"/></Style>'
     +'</Styles>';
   sheets.forEach(function(s){
     xml+='<Worksheet ss:Name="'+xmlEsc(s.name)+'"><Table>'
@@ -1016,8 +1464,8 @@ function buildXlsxBook(p,res,dateStr){
       docNo:p.docNo,version:p.version,date:dateStr,author:p.author,checker:p.checker,
       approver:p.approver,controlCase:res.ctrl.swl_t+'t @ '+res.ctrl.radius_m+'m（'+res.ctrl.ctrlSection
         +'，利用率 '+f(res.ctrl.maxUtil,2)+'）',
-      summaryText:res.passN+' 项满足 / '+res.failN+' 项不满足',passN:res.passN,failN:res.failN},
-    params:params,chart:res.chart,chapters:res.chapters,
+      summaryText:res.passN+' 项安全 / '+res.failN+' 项不安全',passN:res.passN,failN:res.failN},
+    params:params,chart:res.chart,chapters:res.chapters,bookChapters:res.bookChapters,
     appendixRows:res.appendix.loadRows,norms:res.appendix.norms,pending:res.appendix.pending});
 }
 
@@ -1133,12 +1581,12 @@ function renderSummary(p,res){
     +metric('最大倾覆力矩',f(res.maxOverturn.overturn_kNm,0)+' kN·m')
     +metric('钢丝绳安全系数',f(res.rope.safety,2),res.rope.safety<4)
     +metric('设计动载系数 φ',f(res.phi,2))
-    +metric('校核结论',res.passN+' 满足 / '+res.failN+' 不满足',res.failN>0);
+    +metric('校核结论',res.passN+' 安全 / '+res.failN+' 不安全',res.failN>0);
   var vl=$('verdictLine');
   if(res.failN===0){ vl.className='ok';
-    vl.textContent='✓ 全部校核项满足（初步核算，送审前须按图纸与厂家资料复核模板参数）。';
+    vl.textContent='✓ 全部校核项安全（初步核算，送审前须按图纸与厂家资料复核模板参数）。';
   }else{ vl.className='bad';
-    vl.textContent='✗ 有 '+res.failN+' 项不满足（预览中红色标出），请调整参数或加强结构后重算。';
+    vl.textContent='✗ 有 '+res.failN+' 项不安全（预览中红色标出），请调整参数或加强结构后重算。';
   }
 }
 function renderGA(p,res){
@@ -1276,13 +1724,149 @@ function renderFigures(p,res){
     +'<text x="330" y="285" font-size="13" fill="'+ink+'">风压 q='+f(res.stowed.q_Pa,0)+' Pa · 风力 '+f(res.stowed.windForce_kN,0)+' kN · 倾斜 '+num(p.stowTilt)+'°</text>',
     '搁置状态示意');
 }
-function rowsTable(rows){
-  return '<table><tr><th>类别</th><th>项目</th><th>公式</th><th>结果</th><th>单位</th><th>结论</th></tr>'
+function bookTable(rows){
+  return '<table class="booktable"><tr><th class="c-no">编号</th><th>项目</th><th>符号或公式</th>'
+    +'<th class="c-res">数值</th><th class="c-unit">单位</th><th class="c-verd">结论</th></tr>'
     +rows.map(function(r){
       var cls=r.pass===false?'bad':(r.pass===true?'ok':'info');
-      return '<tr><td>'+esc(r.cat)+'</td><td>'+esc(r.item)+'</td><td>'+esc(r.formula)+'</td>'
-        +'<td>'+esc(r.result)+'</td><td>'+esc(r.unit)+'</td><td class="'+cls+'">'+esc(r.verdict)+'</td></tr>';
+      return '<tr><td class="c-no">'+esc(r.no||'')+'</td><td>'+esc(r.item)+'</td><td>'+esc(r.formula)+'</td>'
+        +'<td class="rescell'+(r.key?' key':'')+'">'+esc(r.result)+'</td><td class="c-unit">'+esc(r.unit)
+        +'</td><td class="c-verd '+cls+'">'+esc(r.verdict)+'</td></tr>';
     }).join('')+'</table>';
+}
+function figSectionSvg(p,res,secIdx){
+  var sec=res.secs[secIdx],g=res.secGeom(sec);
+  var W=460,H=300,cx=210,cy=140;
+  var sc=Math.min(240/g.h,300/g.b),w=g.b*sc,h=g.h*sc,ch=Math.min(w,h)*0.22;
+  var x=cx-w/2,y=cy-h/2;
+  var pts=[[x+ch,y],[x+w-ch,y],[x+w,y+ch],[x+w,y+h-ch],[x+w-ch,y+h],[x+ch,y+h],[x,y+h-ch],[x,y+ch]]
+    .map(function(q){return q[0].toFixed(0)+','+q[1].toFixed(0)}).join(' ');
+  var tfT=Math.max(3,g.tfTop*sc),tfB=Math.max(3,g.tfBot*sc),tw=Math.max(3,g.tw*sc);
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+sec.name+'截面">'
+    +'<polygon points="'+pts+'" fill="#eef3f0" stroke="#22302a" stroke-width="2.5"/>'
+    +'<rect x="'+(x+ch*0.4)+'" y="'+y+'" width="'+(w-ch*0.8)+'" height="'+tfT+'" fill="#7fb08c"/>'
+    +'<rect x="'+(x+ch*0.4)+'" y="'+(y+h-tfB)+'" width="'+(w-ch*0.8)+'" height="'+tfB+'" fill="#7fb08c"/>'
+    +'<rect x="'+x+'" y="'+(y+ch*0.4)+'" width="'+tw+'" height="'+(h-ch*0.8)+'" fill="#b9c8be"/>'
+    +'<rect x="'+(x+w-tw)+'" y="'+(y+ch*0.4)+'" width="'+tw+'" height="'+(h-ch*0.8)+'" fill="#b9c8be"/>'
+    +'<line x1="'+(cx-w/2-26)+'" y1="'+cy+'" x2="'+(cx+w/2+26)+'" y2="'+cy+'" stroke="#b45309" stroke-dasharray="7 4"/>'
+    +'<line x1="'+cx+'" y1="'+(cy-h/2-22)+'" x2="'+cx+'" y2="'+(cy+h/2+22)+'" stroke="#b45309" stroke-dasharray="7 4"/>'
+    +'<line x1="'+x+'" y1="'+(y+h+18)+'" x2="'+(x+w)+'" y2="'+(y+h+18)+'" stroke="#44564c"/>'
+    +'<text x="'+(cx-34)+'" y="'+(y+h+36)+'" font-size="13" fill="#44564c">b = '+g.b+' mm</text>'
+    +'<line x1="'+(x+w+20)+'" y1="'+y+'" x2="'+(x+w+20)+'" y2="'+(y+h)+'" stroke="#44564c"/>'
+    +'<text x="'+(x+w+26)+'" y="'+(cy+4)+'" font-size="13" fill="#44564c">h = '+g.h+'</text>'
+    +'<text x="18" y="30" font-size="13" fill="#44564c">'+sec.name+'箱型截面（八边形）</text>'
+    +'<text x="18" y="52" font-size="12" fill="#44564c">翼缘 '+g.tfTop+'/'+g.tfBot+' · 腹板 '+g.tw
+    +(g.add?' · 翼缘向内加厚 '+g.add+'mm':'')+'</text>'
+    +'<text x="18" y="'+(H-14)+'" font-size="12" fill="#44564c">Ix = '+f(sec.Ix/1e9,3)
+    +'×10⁹mm⁴ · W = '+f(g.W/1e6,3)+'×10⁶mm³</text></svg>';
+}
+function figBoomSideSvg(p,res,caseIdx){
+  var c=res.caseResults[caseIdx],W=920,H=330;
+  var s=Math.min(30,740/Math.max(12,c.radius_m+3)),ox=90,oy=280;
+  var cosA=Math.min(0.98,Math.max(0.1,(c.radius_m-0.4)/c.boomLen_m));
+  var sinA=Math.sqrt(1-cosA*cosA);
+  var bx=ox+0.4*s,by=oy-3.6*s,tx=ox+(0.4+c.boomLen_m*cosA)*s,ty=oy-(3.6+c.boomLen_m*sinA)*s;
+  var g='<rect x="'+(ox-1.0*s)+'" y="'+(oy-2.6*s)+'" width="'+2.0*s+'" height="'+2.6*s+'" fill="#e3efe6" stroke="#14532d" stroke-width="2"/>'
+    +'<line x1="16" y1="'+oy+'" x2="'+(W-16)+'" y2="'+oy+'" stroke="#44564c" stroke-width="2"/>'
+    +'<line x1="'+bx+'" y1="'+by+'" x2="'+tx+'" y2="'+ty+'" stroke="#166534" stroke-width="9" stroke-linecap="round" opacity=".85"/>';
+  res.secs.forEach(function(sec){
+    var fr=Math.min(1,Math.max(0,sec.root/Math.max(c.radius_m,1)));
+    var px=bx+(tx-bx)*fr,py=by+(ty-by)*fr;
+    g+='<line x1="'+(px-6)+'" y1="'+(py+9)+'" x2="'+(px+6)+'" y2="'+(py-9)+'" stroke="#111827" stroke-width="2"/>'
+      +'<text x="'+(px+8)+'" y="'+(py+18)+'" font-size="12" fill="#111827">'+sec.name+'</text>';
+  });
+  c.sections.forEach(function(r,i){
+    var sec=res.secs[r.index];
+    var fr=Math.min(0.92,Math.max(0.06,(sec.root+2)/Math.max(c.radius_m,1)));
+    var px=bx+(tx-bx)*fr,py=by+(ty-by)*fr;
+    g+='<line x1="'+px+'" y1="'+py+'" x2="'+px+'" y2="'+(py+34)+'" stroke="#44564c" stroke-width="2"/>'
+      +'<polygon points="'+(px-5)+','+(py+34)+' '+(px+5)+','+(py+34)+' '+px+','+(py+46)+'" fill="#44564c"/>'
+      +'<text x="'+(px-16)+'" y="'+(py+62)+'" font-size="11" fill="#44564c">G'+(i+1)+'</text>';
+  });
+  var hx=ox+c.radius_m*s;
+  g+='<line x1="'+tx+'" y1="'+ty+'" x2="'+hx+'" y2="'+ty+'" stroke="#44564c" stroke-dasharray="4"/>'
+    +'<line x1="'+hx+'" y1="'+ty+'" x2="'+hx+'" y2="'+(oy-1.5*s)+'" stroke="#b3261e" stroke-width="2.5"/>'
+    +'<rect x="'+(hx-16)+'" y="'+(oy-1.5*s)+'" width="32" height="20" fill="#b3261e"/>'
+    +'<text x="'+(hx-30)+'" y="'+(oy-1.5*s-10)+'" font-size="13" fill="#b3261e" font-weight="600">Q = '
+    +c.swl_t+'t + 钩重</text>'
+    +'<line x1="'+ox+'" y1="'+(oy+18)+'" x2="'+hx+'" y2="'+(oy+18)+'" stroke="#44564c"/>'
+    +'<text x="'+((ox+hx)/2-40)+'" y="'+(oy+36)+'" font-size="13" fill="#44564c">工作半径 R = '+c.radius_m+' m</text>'
+    +'<text x="18" y="26" font-size="13" fill="#44564c">臂架侧视图 · '+c.swl_t+'t @ '+c.radius_m
+    +'m · 控制截面 '+c.ctrlSection+'（利用率 '+f(c.maxUtil,2)+'）</text>';
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="臂架侧视图">'+g+'</svg>';
+}
+function figLuffGeoSvg(p,res){
+  var W=720,H=360,ox=190,oy=270,s=34;
+  var a=res.luffCtrl.alphaAtMax*Math.PI/180;
+  var Ax=num(p.rodAlong)*Math.cos(a)-num(p.rodPerp)*Math.sin(a);
+  var Ay=num(p.rodAlong)*Math.sin(a)+num(p.rodPerp)*Math.cos(a);
+  var tipX=11*Math.cos(a),tipY=11*Math.sin(a);
+  function X(v){return ox+v*s} function Y(v){return oy-v*s}
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="变幅几何">'
+    +'<line x1="30" y1="'+oy+'" x2="'+(W-30)+'" y2="'+oy+'" stroke="#44564c" stroke-width="2"/>'
+    +'<line x1="'+ox+'" y1="'+oy+'" x2="'+X(tipX)+'" y2="'+Y(tipY)+'" stroke="#166534" stroke-width="8" stroke-linecap="round"/>'
+    +'<line x1="'+X(num(p.baseX))+'" y1="'+Y(num(p.baseY))+'" x2="'+X(Ax)+'" y2="'+Y(Ay)+'" stroke="#b45309" stroke-width="6"/>'
+    +'<circle cx="'+ox+'" cy="'+oy+'" r="7" fill="#fff" stroke="#111827" stroke-width="3"/>'
+    +'<circle cx="'+X(Ax)+'" cy="'+Y(Ay)+'" r="6" fill="#fff" stroke="#b45309" stroke-width="3"/>'
+    +'<circle cx="'+X(num(p.baseX))+'" cy="'+Y(num(p.baseY))+'" r="6" fill="#fff" stroke="#b45309" stroke-width="3"/>'
+    +'<text x="'+(ox-24)+'" y="'+(oy+22)+'" font-size="14">O 臂架铰点</text>'
+    +'<text x="'+(X(Ax)+10)+'" y="'+Y(Ay)+'" font-size="14" fill="#b45309">A 缸杆铰点（d='+num(p.rodAlong)+'m）</text>'
+    +'<text x="'+(X(num(p.baseX))+10)+'" y="'+(Y(num(p.baseY))+18)+'" font-size="14" fill="#b45309">B 缸筒铰点</text>'
+    +'<text x="30" y="30" font-size="13" fill="#44564c">α = '+res.luffCtrl.alphaAtMax+'° · Tmax = '
+    +f(res.luffThrust,0)+' kN · a='+f(Math.abs(num(p.baseX)),2)+' b='+f(Math.abs(num(p.baseY)),2)
+    +' c='+f(Math.abs(num(p.rodPerp)),2)+' d='+num(p.rodAlong)+' m</text></svg>';
+}
+function figSimpleSvg(p,res,kind){
+  var g='#166534',ink='#44564c';
+  if(kind==='cylForce')return svgWrap(
+    '<rect x="140" y="110" width="360" height="80" rx="10" fill="#e3efe6" stroke="'+g+'" stroke-width="3"/>'
+    +'<rect x="500" y="138" width="240" height="24" fill="#b9c8be" stroke="'+ink+'"/>'
+    +'<circle cx="140" cy="150" r="12" fill="#fff" stroke="'+ink+'" stroke-width="3"/>'
+    +'<circle cx="760" cy="150" r="12" fill="#fff" stroke="'+ink+'" stroke-width="3"/>'
+    +'<line x1="80" y1="150" x2="140" y2="150" stroke="#b3261e" stroke-width="4"/>'
+    +'<line x1="760" y1="150" x2="840" y2="150" stroke="#b3261e" stroke-width="4"/>'
+    +'<text x="300" y="90" font-size="14" fill="'+g+'" font-weight="600">变幅缸 ×'+num(p.cylCount)
+    +' Ø'+num(p.bore)+' / 杆 Ø'+num(p.rod)+'</text>'
+    +'<text x="280" y="240" font-size="13" fill="'+ink+'">Tmax '+f(res.luffThrust,0)+' kN · 压力 '
+    +f(res.cyl.pressure_MPa,1)+' MPa · 屈曲安全系数 '+f(res.cyl.bucklingSF,2)+'</text>','油缸受力');
+  if(kind==='pedestal')return '<svg viewBox="0 0 520 300" role="img" aria-label="基柱截面">'
+    +'<circle cx="220" cy="145" r="105" fill="#eef3f0" stroke="#22302a" stroke-width="3"/>'
+    +'<circle cx="220" cy="145" r="'+(105*(num(p.pedestalDia)-2*num(p.pedestalWall))/num(p.pedestalDia))+'" fill="#fff" stroke="#44564c" stroke-width="2"/>'
+    +'<line x1="115" y1="145" x2="325" y2="145" stroke="#b45309" stroke-dasharray="7 4"/>'
+    +'<text x="150" y="278" font-size="13" fill="'+ink+'">基柱筒体 Ø'+num(p.pedestalDia)+' × t'+num(p.pedestalWall)+'</text>'
+    +'<text x="345" y="140" font-size="13" fill="'+ink+'">M = '+f(res.maxOverturn.overturn_kNm,0)+' kN·m</text>'
+    +'<text x="345" y="164" font-size="13" fill="'+ink+'">V = '+f(res.maxOverturn.vertical_kN,0)+' kN</text></svg>';
+  if(kind==='earPin')return svgWrap(
+    '<rect x="300" y="50" width="34" height="200" fill="#b9c8be" stroke="'+ink+'"/>'
+    +'<rect x="430" y="50" width="34" height="200" fill="#b9c8be" stroke="'+ink+'"/>'
+    +'<rect x="334" y="70" width="96" height="160" fill="#e3efe6" stroke="'+g+'" stroke-width="2"/>'
+    +'<circle cx="382" cy="150" r="42" fill="#fff" stroke="#111827" stroke-width="3"/>'
+    +'<circle cx="382" cy="150" r="6" fill="#111827"/>'
+    +'<line x1="382" y1="20" x2="382" y2="104" stroke="#b3261e" stroke-width="4"/>'
+    +'<polygon points="372,104 392,104 382,122" fill="#b3261e"/>'
+    +'<text x="400" y="36" font-size="14" fill="#b3261e" font-weight="600">F = '+f(res.luffThrust,0)+' kN</text>'
+    +'<text x="240" y="285" font-size="13" fill="'+ink+'">耳板 ×'+num(p.pinPlanes)+' 剪面 · 销 Ø'+num(p.pinD)
+    +' · 单板厚 '+num(p.pinThick)+'mm</text>','耳板与销轴');
+  // stowed
+  return svgWrap(
+    '<rect x="120" y="120" width="90" height="130" fill="#e3efe6" stroke="'+g+'" stroke-width="2"/>'
+    +'<line x1="165" y1="120" x2="760" y2="95" stroke="'+g+'" stroke-width="10" stroke-linecap="round"/>'
+    +'<line x1="620" y1="100" x2="620" y2="250" stroke="'+ink+'" stroke-width="5"/>'
+    +'<rect x="580" y="250" width="80" height="14" fill="'+ink+'"/>'
+    +'<line x1="40" y1="250" x2="880" y2="250" stroke="'+ink+'" stroke-width="2"/>'
+    +[0,1,2].map(function(i){return '<line x1="820" y1="'+(50+i*35)+'" x2="740" y2="'+(50+i*35)+'" stroke="#1d4ed8" stroke-width="2"/>'
+      +'<polygon points="740,'+(44+i*35)+' 740,'+(56+i*35)+' 726,'+(50+i*35)+'" fill="#1d4ed8"/>';}).join('')
+    +'<text x="700" y="36" font-size="13" fill="#1d4ed8">搁置风 '+num(p.stowWind)+' m/s</text>'
+    +'<text x="120" y="285" font-size="13" fill="'+ink+'">搁置支座反力 '+f(res.stowSupport.reaction_kN,0)
+    +' kN · 风压 q='+f(res.stowed.q_Pa,0)+' Pa · 风力 '+f(res.stowed.windForce_kN,0)+' kN</text>','搁置状态');
+}
+function bookFigHtml(p,res,b){
+  var inner='';
+  if(b.fig==='section')inner=figSectionSvg(p,res,b.data.secIdx);
+  else if(b.fig==='boomSide')inner=figBoomSideSvg(p,res,b.data.caseIdx);
+  else if(b.fig==='luffGeo')inner=figLuffGeoSvg(p,res);
+  else inner=figSimpleSvg(p,res,b.fig);
+  return '<figure class="bookfig">'+inner+'<figcaption>'+esc(b.title)+'</figcaption></figure>';
 }
 function renderBook(p,res){
   var d=new Date(),dateStr=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -1291,28 +1875,44 @@ function renderBook(p,res){
     +'<div class="meta">编制：'+esc(p.author||'—')+'　校对：'+esc(p.checker||'—')+'　审核：'+esc(p.approver||'—')+'</div>'
     +'<div class="meta">载荷表：'+res.chart.map(function(c){return c.swl_t+'t@'+c.radius_m+'m'}).join(' / ')
     +(isTeleType(p.craneType)?' · 伸缩臂总节数 '+res.secCount+' 节（含主臂）':'')
-    +' · '+(p.seaArea==='offshore'?'近海':'港区遮蔽')+' · Hs='+p.hs+'m</div></div>'
-    +'<div class="toc"><strong>目录</strong><ol><li>总体与机构</li><li>结构与零件</li><li>搁置状态</li><li>附录</li></ol></div>';
-  res.chapters.forEach(function(ch){
-    h+='<div class="chapter"><h3>'+esc(ch.title)+'</h3>'+rowsTable(ch.rows)+'</div>';
+    +' · '+(p.seaArea==='offshore'?'近海':'港区遮蔽')+' · Hs='+p.hs+'m</div>'
+    +'<div class="meta">校核结论：'+res.passN+' 项安全 / '+res.failN+' 项不安全</div></div>'
+    +'<div class="toc"><strong>目录</strong><ol>'
+    +res.bookChapters.map(function(ch){return '<li>'+esc(ch.no)+' '+esc(ch.title)+'</li>';}).join('')
+    +'<li>附录（多工况汇总 / 结论汇总 / 规范出处 / 待确认清单）</li></ol></div>';
+  res.bookChapters.forEach(function(ch){
+    h+='<div class="chapter"><h3 class="chap-title">'+esc(ch.no)+'　'+esc(ch.title)+'</h3>';
+    ch.blocks.forEach(function(b){
+      if(b.type==='heading')h+='<h4 class="sec-title'+(b.red?' red':'')+'">'+esc(b.no)+'　'+esc(b.title)+'</h4>';
+      else if(b.type==='note')h+='<p class="booknote">'+esc(b.text)+'</p>';
+      else if(b.type==='fig')h+=bookFigHtml(p,res,b);
+      else if(b.type==='rows')h+=bookTable(b.rows);
+    });
+    h+='</div>';
   });
-  h+='<div class="chapter"><h3>4 附录</h3><h4>4.1 多工况载荷表逐行结果（含绳重 q 修正）</h4>'
-    +'<table><tr><th>工况</th><th>控制截面</th><th>最大利用率</th><th>倾覆力矩 (kN·m)</th><th>单栓载荷 (kN)</th>'
+  h+='<div class="chapter"><h3 class="chap-title">附录</h3>'
+    +'<h4 class="sec-title">附录A　多工况载荷表逐行结果（含绳重 q 修正）</h4>'
+    +'<table class="booktable"><tr><th>工况</th><th>控制截面</th><th>最大利用率</th><th>倾覆力矩 (kN·m)</th><th>单栓载荷 (kN)</th>'
     +'<th>q上/q下 (t)</th><th>水下上限 (t)</th><th>有效 K</th><th>载人上限 (t)</th><th>结论</th></tr>'
     +res.appendix.loadRows.map(function(r){
-      return '<tr><td>'+r.case+'</td><td>'+r.ctrlSection+'</td><td>'+f(r.util,2)+'</td><td>'
-        +f(r.overturn,0)+'</td><td>'+f(r.bolt,0)+'</td><td>'+f(r.qUp_t,2)+' / '+f(r.qDown_t,2)+'</td><td>'
-        +f(r.subseaLimit_t,2)+'</td><td>'+f(r.effectiveK,2)+'</td><td>'+f(r.personnelLimit_t,2)+'</td>'
-        +'<td class="'+(r.pass?'ok':'bad')+'">'+(r.pass?'满足':'不满足')+'</td></tr>';
+      return '<tr><td>'+r.case+'</td><td>'+r.ctrlSection+'</td><td class="rescell key">'+f(r.util,2)
+        +'</td><td class="rescell">'+f(r.overturn,0)+'</td><td class="rescell">'+f(r.bolt,0)
+        +'</td><td class="rescell">'+f(r.qUp_t,2)+' / '+f(r.qDown_t,2)+'</td><td class="rescell">'
+        +f(r.subseaLimit_t,2)+'</td><td class="rescell">'+f(r.effectiveK,2)+'</td><td class="rescell">'
+        +f(r.personnelLimit_t,2)+'</td><td class="c-verd '+(r.pass?'ok':'bad')+'">'
+        +(r.pass?'安全':'不安全')+'</td></tr>';
     }).join('')+'</table>'
-    +'<h4>4.2 校核结论汇总</h4><table><tr><th>满足项数</th><th>不满足项数</th><th>总判定</th></tr>'
-    +'<tr><td>'+res.passN+'</td><td>'+res.failN+'</td><td class="'+(res.failN?'bad':'ok')+'">'
-    +(res.failN?'有不满足项，须整改后重算':'全部满足（初步核算）')+'</td></tr></table>'
-    +'<h4>4.3 规范出处（只引条款号）</h4><table><tr><th>规范</th><th>名称</th><th>本计算书用途</th></tr>'
+    +'<h4 class="sec-title">附录B　校核结论汇总</h4>'
+    +'<table class="booktable"><tr><th>安全项数</th><th>不安全项数</th><th>总判定</th></tr>'
+    +'<tr><td class="rescell">'+res.passN+'</td><td class="rescell">'+res.failN
+    +'</td><td class="c-verd '+(res.failN?'bad':'ok')+'">'
+    +(res.failN?'不安全（有不安全项，须整改后重算）':'安全（全部安全，初步核算）')+'</td></tr></table>'
+    +'<h4 class="sec-title">附录C　规范出处（只引条款号）</h4>'
+    +'<table class="booktable"><tr><th>规范</th><th>名称</th><th>本计算书用途</th></tr>'
     +res.appendix.norms.map(function(n){
       return '<tr><td>'+esc(n[0])+'</td><td>'+esc(n[1])+'</td><td>'+esc(n[2])+'</td></tr>';
     }).join('')+'</table>'
-    +'<h4>4.4 待确认清单</h4><ol>'
+    +'<h4 class="sec-title">附录D　待确认清单</h4><ol>'
     +res.appendix.pending.map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ol></div>';
   $('book').innerHTML=h;
 }

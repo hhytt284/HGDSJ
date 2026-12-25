@@ -42,29 +42,43 @@ function zipStore(files){ // files:[{name,text}] -> Uint8Array
 }
 // 样式索引
 var ST={normal:0,title:1,hdr:2,input:3,gen:4,ok:5,fail:6,label:7,
-  n0:8,n1:9,n2:10,n3:11,wrap:12,link:13};
+  n0:8,n1:9,n2:10,n3:11,wrap:12,link:13,
+  res:14,res0:15,res1:16,res2:17,res3:18,key:19,key0:20,key1:21,key2:22,key3:23,
+  chap:24,sub:25,headRed:26,note:27};
+function resStyle(fmt,key){
+  if(key)return fmt==='n0'?ST.key0:fmt==='n1'?ST.key1:fmt==='n3'?ST.key3:fmt==='n2'?ST.key2:ST.key;
+  return fmt==='n0'?ST.res0:fmt==='n1'?ST.res1:fmt==='n3'?ST.res3:fmt==='n2'?ST.res2:ST.res;
+}
 function stylesXml(){
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
   +'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
   +'<numFmts count="4"><numFmt numFmtId="167" formatCode="0.0"/><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="0.00"/><numFmt numFmtId="166" formatCode="0.000"/></numFmts>'
-  +'<fonts count="6">'
+  +'<fonts count="10">'
   +'<font><sz val="11"/><name val="Microsoft YaHei"/></font>'
   +'<font><b/><sz val="16"/><color rgb="FF14532D"/><name val="Microsoft YaHei"/></font>'
   +'<font><b/><sz val="11"/><color rgb="FF14532D"/><name val="Microsoft YaHei"/></font>'
   +'<font><b/><sz val="11"/><color rgb="FF137333"/><name val="Microsoft YaHei"/></font>'
   +'<font><b/><sz val="11"/><color rgb="FFB3261E"/><name val="Microsoft YaHei"/></font>'
   +'<font><u/><sz val="11"/><color rgb="FF1D4ED8"/><name val="Microsoft YaHei"/></font>'
+  +'<font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Microsoft YaHei"/></font>'
+  +'<font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Microsoft YaHei"/></font>'
+  +'<font><b/><sz val="11"/><color rgb="FF22302A"/><name val="Microsoft YaHei"/></font>'
+  +'<font><b/><sz val="12"/><color rgb="FFC00000"/><name val="Microsoft YaHei"/></font>'
   +'</fonts>'
-  +'<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+  +'<fills count="10"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
   +'<fill><patternFill patternType="solid"><fgColor rgb="FFE3EFE6"/></patternFill></fill>'
   +'<fill><patternFill patternType="solid"><fgColor rgb="FFFFF3B0"/></patternFill></fill>'
   +'<fill><patternFill patternType="solid"><fgColor rgb="FFEFF3F0"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFFDE8E8"/></patternFill></fill></fills>'
+  +'<fill><patternFill patternType="solid"><fgColor rgb="FFFDE8E8"/></patternFill></fill>'
+  +'<fill><patternFill patternType="solid"><fgColor rgb="FFD9D9D9"/></patternFill></fill>'
+  +'<fill><patternFill patternType="solid"><fgColor rgb="FF166534"/></patternFill></fill>'
+  +'<fill><patternFill patternType="solid"><fgColor rgb="FFDCE8DE"/></patternFill></fill>'
+  +'<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/></patternFill></fill></fills>'
   +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
   +'<border><left style="thin"><color rgb="FFD5DED8"/></left><right style="thin"><color rgb="FFD5DED8"/></right>'
   +'<top style="thin"><color rgb="FFD5DED8"/></top><bottom style="thin"><color rgb="FFD5DED8"/></bottom><diagonal/></border></borders>'
   +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-  +'<cellXfs count="14">'
+  +'<cellXfs count="28">'
   +'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>'
   +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/>'
   +'<xf numFmtId="0" fontId="2" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>'
@@ -79,6 +93,22 @@ function stylesXml(){
   +'<xf numFmtId="166" fontId="0" fillId="0" borderId="1" applyNumberFormat="1" applyBorder="1"><alignment horizontal="center"/></xf>'
   +'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>'
   +'<xf numFmtId="0" fontId="5" fillId="0" borderId="1" applyFont="1" applyBorder="1"/>'
+  // 14-18 结果格灰底（传统计算书式），19-23 关键值红字加粗灰底
+  +'<xf numFmtId="0" fontId="0" fillId="6" borderId="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="164" fontId="0" fillId="6" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="167" fontId="0" fillId="6" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="165" fontId="0" fillId="6" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="166" fontId="0" fillId="6" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="0" fontId="6" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="164" fontId="6" fillId="6" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="167" fontId="6" fillId="6" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="165" fontId="6" fillId="6" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  +'<xf numFmtId="166" fontId="6" fillId="6" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="right"/></xf>'
+  // 24 章标题（白字绿底）25 节标题（浅绿底）26 工况标题红字 27 说明行
+  +'<xf numFmtId="0" fontId="7" fillId="7" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>'
+  +'<xf numFmtId="0" fontId="8" fillId="8" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>'
+  +'<xf numFmtId="0" fontId="9" fillId="9" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>'
+  +'<xf numFmtId="0" fontId="0" fillId="9" borderId="1" applyFill="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>'
   +'</cellXfs>'
   +'<dxfs count="2">'
   +'<dxf><font><b/><color rgb="FFB3261E"/></font><fill><patternFill><bgColor rgb="FFFDE8E8"/></patternFill></fill></dxf>'
@@ -114,8 +144,8 @@ function sheetXml(sh,projectName){
   if(sh.condVerdictCol!=null&&sh.rows.length>2){
     var col=colName(sh.condVerdictCol),range=col+'2:'+col+sh.rows.length;
     cf='<conditionalFormatting sqref="'+range+'">'
-      +'<cfRule type="expression" dxfId="0" priority="1"><formula>LEFT($'+col+'2,3)="不满足"</formula></cfRule>'
-      +'<cfRule type="expression" dxfId="1" priority="2"><formula>LEFT($'+col+'2,2)="满足"</formula></cfRule>'
+      +'<cfRule type="expression" dxfId="0" priority="1"><formula>LEFT($'+col+'2,3)="不安全"</formula></cfRule>'
+      +'<cfRule type="expression" dxfId="1" priority="2"><formula>LEFT($'+col+'2,2)="安全"</formula></cfRule>'
       +'</conditionalFormatting>';
   }
   var dv='';
@@ -171,24 +201,61 @@ function buildXlsx(book){
       .replace(/\{C:(\d+):(radius|swl)\}/g,function(m,i,f){return chartCells[+i][f];})
       .replace(/\{D\}/g,rowRef||'D2');
   }
+  function verdictFormula(f){
+    return f?f.replace(/不满足/g,'不安全').replace(/"满足"/g,'"安全"'):f;
+  }
+  function bookRow(rw,r){
+    var resultRef='D'+(r+1);
+    var st=resStyle(rw.fmt,rw.key);
+    var resultCell;
+    if(rw.xlF)resultCell={v:(typeof rw.resultNum==='number'?rw.resultNum:0),s:st,f:subst(rw.xlF,resultRef)};
+    else resultCell={v:rw.result,s:st};
+    var verdictCell;
+    if(rw.xlVerdictF)verdictCell={v:rw.verdict,s:rw.pass===false?ST.fail:ST.ok,
+      f:subst(verdictFormula(rw.xlVerdictF),resultRef)};
+    else verdictCell={v:rw.verdict,s:rw.pass===false?ST.fail:(rw.pass===true?ST.ok:ST.normal)};
+    return [{v:rw.no||'',s:ST.normal},{v:rw.item,s:ST.normal},{v:rw.formula,s:ST.wrap},
+      resultCell,{v:rw.unit,s:ST.normal},verdictCell];
+  }
+  var HDR=['编号','项目','符号或公式','数值','单位','结论'].map(function(h){return{v:h,s:ST.hdr};});
   function chapterSheet(ch){
-    var rows=[['类别','项目','公式（代入见参数表）','结果','单位','结论'].map(function(h){return{v:h,s:ST.hdr};})];
+    var rows=[HDR];
     ch.rows.forEach(function(rw){
-      var r=rows.length,resultRef='D'+(r+1);
-      var numStyle=rw.fmt==='n0'?ST.n0:rw.fmt==='n1'?ST.n1:rw.fmt==='n3'?ST.n3:ST.n2;
-      var resultCell;
-      if(rw.xlF)resultCell={v:(typeof rw.resultNum==='number'?rw.resultNum:0),s:numStyle,f:subst(rw.xlF,resultRef)};
-      else resultCell={v:rw.result,s:typeof rw.result==='number'?numStyle:ST.normal};
-      var verdictCell;
-      if(rw.xlVerdictF)verdictCell={v:rw.verdict,s:rw.pass===false?ST.fail:ST.ok,f:subst(rw.xlVerdictF,resultRef)};
-      else verdictCell={v:rw.verdict,s:rw.pass===false?ST.fail:(rw.pass===true?ST.ok:ST.normal)};
-      rows.push([{v:rw.cat,s:ST.normal},{v:rw.item,s:ST.normal},{v:rw.formula,s:ST.wrap},
-        resultCell,{v:rw.unit,s:ST.normal},verdictCell]);
+      rows.push(bookRow({no:'',item:rw.item,formula:rw.formula,result:rw.result,unit:rw.unit,
+        verdict:rw.pass===true?'安全':(rw.pass===false?'不安全':rw.verdict),pass:rw.pass,
+        xlF:rw.xlF,xlVerdictF:rw.xlVerdictF,resultNum:rw.resultNum,fmt:rw.fmt},rows.length));
     });
-    return {name:ch.title.replace(/\s/g,''),rows:rows,widths:[16,30,52,16,12,20],
+    return {name:ch.title.replace(/\s/g,''),rows:rows,widths:[12,30,52,16,12,16],
       freeze:1,condVerdictCol:5,orientation:'landscape'};
   }
-  var chapterSheets=book.chapters.map(chapterSheet);
+  // 传统版式：bookChapters 按 sheet 分组（1/2 章同表，其余一章一表）
+  function bookSheets(){
+    var groups=[],byName={};
+    (book.bookChapters||[]).forEach(function(ch){
+      if(!byName[ch.sheet]){byName[ch.sheet]={name:ch.sheet,rows:[HDR],widths:[12,30,52,16,12,16],
+        freeze:1,condVerdictCol:5,orientation:'landscape'};groups.push(byName[ch.sheet]);}
+      var sh=byName[ch.sheet];
+      sh.rows.push([{v:ch.no,s:ST.chap},{v:ch.title,s:ST.chap},
+        {v:'',s:ST.chap},{v:'',s:ST.chap},{v:'',s:ST.chap},{v:'',s:ST.chap}]);
+      ch.blocks.forEach(function(b){
+        if(b.type==='heading'){
+          var st=b.red?ST.headRed:ST.sub;
+          sh.rows.push([{v:b.no,s:st},{v:b.title,s:st},{v:'',s:st},{v:'',s:st},{v:'',s:st},{v:'',s:st}]);
+        }else if(b.type==='note'){
+          sh.rows.push([{v:'说明',s:ST.note},{v:b.text,s:ST.note},
+            {v:'',s:ST.note},{v:'',s:ST.note},{v:'',s:ST.note},{v:'',s:ST.note}]);
+        }else if(b.type==='fig'){
+          sh.rows.push([{v:'图',s:ST.note},{v:b.title,s:ST.note},
+            {v:'示意图见网页版计算书预览（Excel 未内嵌图片）',s:ST.note},
+            {v:'',s:ST.note},{v:'',s:ST.note},{v:'',s:ST.note}]);
+        }else if(b.type==='rows'){
+          b.rows.forEach(function(rw){sh.rows.push(bookRow(rw,sh.rows.length));});
+        }
+      });
+    });
+    return groups;
+  }
+  var chapterSheets=(book.bookChapters&&book.bookChapters.length)?bookSheets():book.chapters.map(chapterSheet);
   // ---- 封面 ----
   var coverRows=[
     [{v:'HGDSJ 船用起重机计算书',s:ST.title}],
@@ -200,18 +267,18 @@ function buildXlsx(book){
     [{v:'载荷表',s:ST.label},{v:book.chart.map(function(c){return c.swl_t+'t@'+c.radius_m+'m';}).join(' / '),s:ST.normal}],
     [{v:'控制工况',s:ST.label},{v:meta.controlCase,s:ST.normal}],
     [{v:'校核结论',s:ST.label},{v:meta.summaryText,s:meta.failN?ST.fail:ST.ok}],
-    [{v:'使用说明',s:ST.label},{v:'改「参数表」黄色单元格，各章关键结果与结论按活公式自动重算；几何 Tmax 扫描值为生成时状态（参数表灰色格），改铰点几何后请回网页重新生成；控制仰角处 T(α) 已在第1章以活公式复算校验。示意图见网页预览（本文件未内嵌图片）。',s:ST.wrap}],
+    [{v:'使用说明',s:ST.label},{v:'改「参数表」黄色单元格，各章关键结果与结论按活公式自动重算；几何 Tmax 扫描值为生成时状态（参数表灰色格），改铰点几何后请回网页重新生成；控制仰角处 T(α) 已在第3章以活公式复算校验。示意图见网页预览（本文件未内嵌图片）。',s:ST.wrap}],
     [{v:'免责声明',s:ST.label},{v:'初步核算辅助，不替代有限元分析、详细图纸、持证工程师校核与船级社送审。规范只引条款号，模板默认值须按图纸与厂家资料核对。',s:ST.wrap}]
   ];
   // ---- 目录（超链接跳工作表）----
-  var tocNames=['封面','参数表'].concat(chapterSheets.map(function(s){return s.name})).concat(['4附录']);
+  var tocNames=['封面','参数表'].concat(chapterSheets.map(function(s){return s.name})).concat(['附录']);
   var tocRows=[[{v:'目录（点击跳转工作表）',s:ST.title}]],tocLinks=[];
   tocNames.forEach(function(n,i){
     tocRows.push([{v:(i+1)+'. '+n,s:ST.link}]);
     tocLinks.push({ref:'A'+(i+2),location:"'"+n+"'!A1",display:n});
   });
   // ---- 附录 ----
-  var apRows=[[{v:'4 附录',s:ST.title}],
+  var apRows=[[{v:'附录',s:ST.title}],[{v:'附录A 多工况载荷表逐行结果',s:ST.sub}],
     ['工况','控制截面','最大利用率','倾覆力矩 kN·m','单栓载荷 kN','结论'].map(function(h){return{v:h,s:ST.hdr};})];
   book.appendixRows.forEach(function(rw,i){
     var r=apRows.length;
@@ -219,15 +286,15 @@ function buildXlsx(book){
       rw.xlUtilF?{v:rw.util,s:ST.n2,f:subst(rw.xlUtilF,'C'+(r+1))}:{v:+rw.util.toFixed(3),s:ST.n2},
       rw.xlOverturnF?{v:Math.round(rw.overturn),s:ST.n0,f:subst(rw.xlOverturnF,'D'+(r+1))}:{v:Math.round(rw.overturn),s:ST.n0},
       {v:Math.round(rw.bolt),s:ST.n0},
-      rw.xlUtilF?{v:rw.pass?'满足':'不满足',s:rw.pass?ST.ok:ST.fail,
-        f:'IF(C'+(r+1)+'<=1,"满足","不满足")'}:{v:rw.pass?'满足':'不满足',s:rw.pass?ST.ok:ST.fail}]);
+      rw.xlUtilF?{v:rw.pass?'安全':'不安全',s:rw.pass?ST.ok:ST.fail,
+        f:'IF(C'+(r+1)+'<=1,"安全","不安全")'}:{v:rw.pass?'安全':'不安全',s:rw.pass?ST.ok:ST.fail}]);
   });
-  apRows.push([{v:'校核结论汇总',s:ST.title}],
-    [{v:'满足项数',s:ST.label},{v:meta.passN,s:ST.n0},{v:'不满足项数',s:ST.label},{v:meta.failN,s:ST.n0}],
-    [{v:'规范出处（只引条款号）',s:ST.title}],
+  apRows.push([{v:'附录B 校核结论汇总',s:ST.title}],
+    [{v:'安全项数',s:ST.label},{v:meta.passN,s:ST.n0},{v:'不安全项数',s:ST.label},{v:meta.failN,s:ST.n0}],
+    [{v:'附录C 规范出处（只引条款号）',s:ST.title}],
     ['规范','名称','本计算书用途'].map(function(h){return{v:h,s:ST.hdr};}));
   book.norms.forEach(function(n){apRows.push([{v:n[0],s:ST.normal},{v:n[1],s:ST.wrap},{v:n[2],s:ST.wrap}]);});
-  apRows.push([{v:'厂家确认 / 待确认清单（按当前输入与开关自动生成）',s:ST.title}]);
+  apRows.push([{v:'附录D 厂家确认 / 待确认清单（按当前输入与开关自动生成）',s:ST.title}]);
   book.pending.forEach(function(t,i){apRows.push([{v:i+1,s:ST.n0},{v:t,s:ST.wrap}]);});
 
   var sheets=[
@@ -235,7 +302,7 @@ function buildXlsx(book){
     {name:'目录',rows:tocRows,widths:[40],hyperlinks:tocLinks,orientation:'portrait'},
     {name:'参数表',rows:paramRows,widths:[38,30,14,52],freeze:1,validations:validations,orientation:'portrait'}
   ].concat(chapterSheets).concat([
-    {name:'4附录',rows:apRows,widths:[20,18,16,18,16,16],freeze:2,condVerdictCol:5,orientation:'landscape'}
+    {name:'附录',rows:apRows,widths:[20,18,16,18,16,16],freeze:2,condVerdictCol:5,orientation:'landscape'}
   ]);
 
   var projectName=(meta.model||'HGDSJ')+' 计算书 '+(meta.docNo||'');

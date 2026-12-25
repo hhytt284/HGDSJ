@@ -63,3 +63,27 @@ label.f input.invalid,label.f textarea.invalid,label.f select.invalid{border-col
 .warnbox{background:#fff7e0;border:1px solid #d9a400;color:#6b4e00;border-radius:8px;padding:10px 14px;margin:10px 0;font-size:14px}
 .warnbox ul{margin:6px 0 0 18px;padding:0}
 input:disabled{opacity:.45}
+
+/* 传统计算书版式：编号/项目/符号或公式/数值（灰底）/单位/结论 */
+.booktable{border-collapse:collapse;width:100%;font-size:13.5px;margin:6px 0 14px}
+.booktable th,.booktable td{border:1px solid #9aa79e;padding:5px 8px;text-align:left;vertical-align:top}
+.booktable th{background:#e3efe6;color:#14532d;text-align:center}
+.booktable .c-no{width:74px;white-space:nowrap;color:#44564c}
+.booktable .c-res{width:130px}
+.booktable .c-unit{width:86px;text-align:center}
+.booktable .c-verd{width:76px;text-align:center;white-space:nowrap}
+.booktable td.rescell{background:#d9d9d9;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.booktable td.rescell.key{color:#c00000;font-weight:700}
+.chap-title{background:#166534;color:#fff;padding:7px 12px;border-radius:4px;font-size:17px;margin:22px 0 10px}
+.sec-title{color:#14532d;font-size:15px;margin:16px 0 6px;border-bottom:1px solid #b9c8be;padding-bottom:3px}
+.sec-title.red{color:#c00000}
+.booknote{background:#f2f2f2;border-left:4px solid #9aa79e;padding:8px 12px;font-size:13.5px;color:#3d4f45;margin:8px 0}
+.bookfig{margin:10px auto;max-width:760px;text-align:center}
+.bookfig figcaption{font-size:13px;color:#44564c;margin-top:4px}
+@media print{
+  .chapter{page-break-before:always}
+  .chapter:first-of-type{page-break-before:auto}
+  .bookfig{page-break-inside:avoid}
+  .booktable td.rescell{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .chap-title{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}

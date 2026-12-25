@@ -194,5 +194,37 @@ ok(app.normalizeParams(oldP).boomSections===4,'normalize fills 4');
 ok(errs({boomSections:2,ix7:-1}).length===0,'inactive section not validated');
 ok(errs({boomSections:8,ix7:-1}).length>0,'active section validated');
 
+// ---- 传统计算书版式（章节编号/逐工况逐节/结论"安全"） ----
+ok(r.bookChapters.length===12,'book 12 chapters');
+ok(r.bookChapters.map(function(c){return c.no}).join(',')==='1,2,3,4,5,6,7,8,9,10,11,12','book chapter numbers 1-12');
+ok(r.bookChapters[2].title==='臂架强度计算'&&r.bookChapters[11].title.indexOf('搁置')>=0,'book ch3/ch12 titles');
+ok(r.bookVerdictRows.length===r.passN+r.failN,'book verdict rows = pass+fail ('+r.bookVerdictRows.length+')');
+ok(r.bookUnused.length===0,'book no unused source rows');
+ok(r.bookVerdictRows.every(function(x){return x.verdict==='安全'||x.verdict==='不安全'}),'book verdicts 安全/不安全');
+var caseHeads=r.bookChapters[2].blocks.filter(function(b){return b.type==='heading'&&b.red});
+ok(caseHeads.length===r.chart.length,'book case headings = load chart rows ('+caseHeads.length+')');
+ok(caseHeads[0].title.indexOf('起升半径')>=0,'book case heading format');
+var secHeads=r.bookChapters[2].blocks.filter(function(b){return b.type==='heading'&&/截面特性/.test(b.title)});
+var usedSecs=r.caseResults.reduce(function(a,c){return a+c.sections.length},0);
+ok(secHeads.length===usedSecs,'book section subsections = used sections ('+secHeads.length+'='+usedSecs+')');
+var figBlocks=[];r.bookChapters.forEach(function(c){c.blocks.forEach(function(b){if(b.type==='fig')figBlocks.push(b.fig)});});
+ok(figBlocks.filter(function(x){return x==='section'}).length===usedSecs,'book section figs per used section');
+ok(figBlocks.filter(function(x){return x==='boomSide'}).length===r.chart.length,'book boom side figs per case');
+['luffGeo','cylForce','pedestal','earPin','stowed'].forEach(function(k){
+  ok(figBlocks.indexOf(k)>=0,'book fig '+k);});
+var keyRows=[];r.bookChapters.forEach(function(c){c.blocks.forEach(function(b){
+  if(b.type==='rows')b.rows.forEach(function(x){if(x.key)keyRows.push(x)});});});
+ok(keyRows.length>=15,'book key red rows >=15 got '+keyRows.length);
+['telescopic','knuckle','straight','knuckleTelescopic'].forEach(function(t){
+  var rr=app.compute(Object.assign({},app.DEFAULTS,{craneType:t}));
+  ok(rr.bookVerdictRows.length===rr.passN+rr.failN&&rr.bookUnused.length===0,t+' book verdict mapping complete');
+});
+[2,8].forEach(function(nSec){
+  var rr=app.compute(Object.assign({},app.DEFAULTS,{boomSections:nSec}));
+  ok(rr.bookVerdictRows.length===rr.passN+rr.failN&&rr.bookUnused.length===0,nSec+' sections book mapping complete');
+});
+var badBook=app.compute(Object.assign({},app.DEFAULTS,{loadChart:'5,15\n15,8\n22,6'}));
+ok(badBook.bookVerdictRows.some(function(x){return x.verdict==='不安全'}),'overload book shows 不安全');
+
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

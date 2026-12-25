@@ -51,10 +51,11 @@ ok(bytes.length>20000,'xlsx size '+bytes.length);
 ok(bytes[0]===0x50&&bytes[1]===0x4B,'xlsx zip magic PK');
 var files=unzip(bytes);
 ['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/styles.xml',
- 'xl/worksheets/sheet1.xml','xl/worksheets/sheet7.xml','docProps/core.xml']
+ 'xl/worksheets/sheet1.xml','xl/worksheets/sheet15.xml','docProps/core.xml']
  .forEach(function(f){ok(!!files[f],'has '+f);});
 var wb=files['xl/workbook.xml'];
-['封面','目录','参数表','1总体与机构','2结构与零件','3搁置状态','4附录']
+['封面','目录','参数表','1概述与参数','3臂架强度','4回转支承','5起升机构','6回转机构',
+ '7变幅油缸','8钢丝绳与轴','9基柱与塔身','10耳板与销轴','11支承螺栓','12搁置状态','附录']
  .forEach(function(name){ok(wb.indexOf('name="'+name+'"')>=0,'sheet '+name);});
 ok(wb.indexOf('fullCalcOnLoad="1"')>=0,'fullCalcOnLoad');
 ok(wb.indexOf('_xlnm.Print_Titles')>=0,'print titles defined');
@@ -63,26 +64,34 @@ ok(toc.indexOf('<hyperlink')>=0&&toc.indexOf("location=\"'参数表'!A1\"")>=0,'
 var param=files['xl/worksheets/sheet3.xml'];
 ok(param.indexOf('dataValidation')>=0,'param data validations');
 ok((param.match(/s="3"/g)||[]).length>50,'yellow input cells >50');
-var ch1=files['xl/worksheets/sheet4.xml'],ch2=files['xl/worksheets/sheet5.xml'],
-    ch3=files['xl/worksheets/sheet6.xml'],ap=files['xl/worksheets/sheet7.xml'];
-[ch1,ch2,ch3,ap].forEach(function(x,i){
-  ok(x.indexOf('conditionalFormatting')>=0,'sheet'+(i+4)+' conditional formatting');
+var chSheets=[];for(var si=4;si<=15;si++)chSheets.push(files['xl/worksheets/sheet'+si+'.xml']);
+var ch1=chSheets[0],ch3=chSheets[1],ap=files['xl/worksheets/sheet15.xml'];
+chSheets.forEach(function(x,i){
+  ok(!!x&&x.indexOf('conditionalFormatting')>=0,'sheet'+(i+4)+' conditional formatting');
   ok(x.indexOf('paperSize="9"')>=0,'sheet'+(i+4)+' A4');
   ok(x.indexOf('oddHeader')>=0&&x.indexOf('oddFooter')>=0,'sheet'+(i+4)+' header/footer');
 });
-var allXml=ch1+ch2+ch3+ap;
+var allXml=chSheets.join('');
+// 传统版式要素：编号列头/工况红标题/灰底结果格/红字关键值/结论"安全"
+ok(ch3.indexOf('编号')>0&&ch3.indexOf('符号或公式')>0,'traditional columns 编号/符号或公式');
+ok(ch3.indexOf('起升半径 22 m、载荷 3 t 时各节臂强度')>0,'case heading 3.x in xlsx');
+ok(ch3.indexOf('截面特性')>0&&ch3.indexOf('弯矩计算')>0&&ch3.indexOf('强度校核')>0,'section subsections in xlsx');
+ok(/s="1[5-8]"/.test(allXml),'gray result cells style present');
+ok(/s="2[0-3]"/.test(allXml),'red key cells style present');
+ok(allXml.indexOf('<v>安全</v>')>0,'cached verdict 安全 present');
+ok(allXml.indexOf('不满足')<0,'no legacy 不满足 wording');
 var formulaCount=(allXml.match(/<f>/g)||[]).length;
 ok(formulaCount>=30,'live formulas >=30 got '+formulaCount);
 ok((allXml.match(/IF\(/g)||[]).length>=15,'IF verdicts >=15');
 ok(allXml.indexOf("'参数表'!")>=0,'formulas reference 参数表');
 // 缓存值与计算核心一致
 var vals=paramValues(param);
-// 附录利用率行（第4行=8t@15m 工况，C 列利用率公式）
-var utilF=cellFormula(ap,'C4');
+// 附录利用率行（第5行=8t@15m 工况，C 列利用率公式；第1行附录标题/第2行附录A/第3行表头）
+var utilF=cellFormula(ap,'C5');
 ok(!!utilF,'appendix util formula exists');
 approx(evalFormula(utilF,vals),res.ctrl.maxUtil,0.002,'appendix util eval = core');
-approx(cellValue(ap,'C4'),res.ctrl.maxUtil,0.002,'appendix util cached = core');
-var overF=cellFormula(ap,'D4');
+approx(cellValue(ap,'C5'),res.ctrl.maxUtil,0.002,'appendix util cached = core');
+var overF=cellFormula(ap,'D5');
 approx(evalFormula(overF,vals),res.maxOverturn.overturn_kNm,1,'appendix overturn eval = core');
 // 改 SWL 联动：找到载荷表 8t 所在 C 单元格，改 12 后利用率应 >1
 var chartSwlRef=null;
@@ -96,12 +105,11 @@ ok(util2>1.1,'SWL 8->12 util rises >1.1 got '+util2.toFixed(3));
 var over2=evalFormula(overF,vals2);
 ok(over2>3400,'SWL 8->12 overturn rises got '+Math.round(over2));
 // 结论 IF 公式存在且引用结果格
-var verdictF=cellFormula(ap,'F4');
-ok(!!verdictF&&verdictF.indexOf('IF(C4<=1')===0,'appendix verdict IF');
+var verdictF=cellFormula(ap,'F5');
+ok(!!verdictF&&verdictF.indexOf('IF(C5<=1')===0,'appendix verdict IF');
 // 默认 0 不满足（缓存结论）
-ok(ap.indexOf('不满足')<0||(ap.match(/<v>不满足<\/v>/g)||[]).length===0,'appendix no cached fail');
-ok((ch1.match(/<v>不满足<\/v>/g)||[]).length===0,'ch1 no cached fail');
-ok((ch2.match(/<v>不满足<\/v>/g)||[]).length===0,'ch2 no cached fail');
+ok((ap.match(/<v>不安全<\/v>/g)||[]).length===0,'appendix no cached fail');
+ok((allXml.match(/<v>不安全<\/v>/g)||[]).length===0,'chapters no cached fail');
 // 参数校验报错（导出前拦截依据）
 ok(app.validateParams(Object.assign({},app.DEFAULTS,{rod:999})).length>0,'validation blocks bad rod');
 ok(app.validateParams(app.DEFAULTS).length===0,'validation defaults clean');
@@ -128,8 +136,8 @@ ok(s2.param.indexOf('[ix1]')>0&&s2.param.indexOf('[ix2]')<0,'2 sections params o
 ok(s4.param.indexOf('[ix3]')>0&&s4.param.indexOf('[ix4]')<0,'4 sections params main+3');
 ok(s8.param.indexOf('[ix7]')>0,'8 sections params up to ix7');
 ok(s8.bytes.length>s2.bytes.length,'xlsx grows with sections');
-ok(s2.ch2.indexOf('伸二臂')<0,'2 sections ch2 no section2 rows');
-ok(s8.ch2.indexOf('伸四臂')>0,'8 sections ch2 has section4 rows (sec7 root beyond radius, not participating)');
+ok(s2.ch2.indexOf('伸二臂')<0,'2 sections ch3 no section2 rows');
+ok(s8.ch2.indexOf('伸四臂')>0,'8 sections ch3 has section4 rows (sec7 root beyond radius, not participating)');
 ok(s4.param.indexOf('回网页重新生成')>0,'boomSections note regenerate');
 
 console.log('export: '+n+' assertions, '+fail+' failed');
