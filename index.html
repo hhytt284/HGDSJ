@@ -1,0 +1,10 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HGDSJ 船用起重机计算器</title><link rel="stylesheet" href="css/style.css"></head><body>
+<header><h1>HGDSJ — 直臂伸缩船用起重机计算器</h1><p>BV NR526 + API Spec 2C 包络口径 · 初步核算，不替代 FEA 与船级社送审</p></header>
+<main>
+<section class="card"><h2>基本参数</h2><div class="grid" id="params"></div>
+<button id="calc">计算</button> <button id="dlJson">下载建模参数 JSON</button> <button id="dlCsv">下载建模参数 CSV</button></section>
+<section class="card"><h2>总布置示意（参数化）</h2><div id="ga"></div></section>
+<section class="card"><h2>计算结果</h2><div id="results">填参数后点「计算」</div></section>
+<section class="card"><h2>建模参数（SolidWorks / FEA 输入）</h2><div id="modeling"></div></section>
+</main><script src="js/calc.js"></script><script src="js/app.js"></script></body></html>

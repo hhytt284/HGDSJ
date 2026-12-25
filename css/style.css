@@ -1,0 +1,9 @@
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;margin:0;background:#f4f6f9;color:#1c2733}
+header{background:#1f3864;color:#fff;padding:18px 24px}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85}
+main{max-width:1080px;margin:18px auto;padding:0 14px;display:grid;gap:16px}
+.card{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:12px}
+label{font-size:13px;color:#445;display:grid;gap:4px}input{padding:7px;border:1px solid #c4cedb;border-radius:6px;font-size:14px}
+button{background:#1f3864;color:#fff;border:0;padding:9px 16px;border-radius:7px;cursor:pointer;margin-right:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #dde3ec;padding:6px 9px;text-align:left}
+th{background:#d9e2f3}.ok{color:#137333;font-weight:600}.bad{color:#b3261e;font-weight:600}
