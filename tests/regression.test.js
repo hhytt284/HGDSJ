@@ -451,5 +451,11 @@ var lc690=C.loadCases({fy_MPa:690,rm_MPa:770,beta:1.022,allowDiv:1.5});
 approx(lc690[0].adoptedForCheck_MPa,429.9,0.5,'Q690 LC1 allow BV-controlled');
 var rQ690=app.compute(Object.assign({},app.DEFAULTS,{material:'Q690',fy:690,rm:770}));
 ok(rQ690.ctrl.maxUtil<rLC.ctrl.maxUtil&&Math.abs(rQ690.allow-429.9)<0.5,'Q690 lowers boom utilisation vs AH36');
+// 每节臂长度/材料/板厚：单节换 Q690 后控制节转移，换 Q235 判红
+var rSec690=app.compute(Object.assign({},app.DEFAULTS,{mat2:'Q690'}));
+ok(rSec690.ctrl.maxUtil<rLC.ctrl.maxUtil,'per-section Q690 lowers ctrl util');
+var rSec235=app.compute(Object.assign({},app.DEFAULTS,{mat2:'Q235'}));
+ok(rSec235.failN>0,'per-section Q235 fails');
+ok(rLC.model.boomSections[0].length_m===7&&rLC.model.boomSections[1].tfTop_mm===12,'section len/tf in model');
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

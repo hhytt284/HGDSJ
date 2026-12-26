@@ -10,7 +10,8 @@ function boomCase(o){
     var W=s.Ix_mm4/s.Z_mm;
     var M=Q*Math.max(0,o.radius_m-(s.root_m||0)) + (s.selfMoment_kNm||0);
     var sigma=M*1e6/W;
-    return {name:s.name,W_mm3:W,M_kNm:M,sigma_MPa:sigma,util:sigma/o.allow_MPa,pass:sigma<=o.allow_MPa};
+    var al=s.allow_MPa||o.allow_MPa;
+    return {name:s.name,W_mm3:W,M_kNm:M,sigma_MPa:sigma,allow_MPa:al,util:sigma/al,pass:sigma<=al};
   });
 }
 function rope(o){ var S=o.phi*(o.swl_t+o.hook_t)*G/(o.falls||1)/Math.pow(o.eta||0.98,o.guides||1);

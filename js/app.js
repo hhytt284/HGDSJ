@@ -25,15 +25,15 @@ var DEFAULTS = {
   secTargetUtil:0.85, secAspectMin:0.65, secAspectMax:0.90, secStep:10,
   secGap:30, secOverlapRatio:0.25, secMinPlate:6, secPlateSeries:'6,8,10,12,14,16,20,25,30',
   secHMin:300, secHMax:1600, secSelfFactor:1.35, secSliderWidthRatio:0.4, secChamferRatio:0.18,
-  ixMain:4.90, zMain:456, selfMain:380, rootMain:0,
-  ix1:2.61, z1:399, add1:2, self1:430, root1:4.5,
-  ix2:1.313, z2:362, add2:3, self2:240, root2:8.5,
-  ix3:1.25, z3:337, add3:0, self3:130, root3:13,
+  ixMain:4.90, zMain:456, selfMain:380, rootMain:0, lenMain:7, matMain:'follow', tfMain:14, twMain:8,
+  ix1:2.61, z1:399, add1:2, self1:430, root1:4.5, len1:7, mat1:'follow', tf1:12, tw1:6,
+  ix2:1.313, z2:362, add2:3, self2:240, root2:8.5, len2:7, mat2:'follow', tf2:10, tw2:6,
+  ix3:1.25, z3:337, add3:0, self3:130, root3:13, len3:7, mat3:'follow', tf3:8, tw3:6,
   // 伸四~伸七：节数>4 时的模板默认值（按截面逐节递减生成，非图纸值，须按图纸核对）
-  ix4:0.78, z4:315, add4:0, self4:85, root4:16.5,
-  ix5:0.48, z5:295, add5:0, self5:55, root5:19.5,
-  ix6:0.30, z6:275, add6:0, self6:35, root6:22,
-  ix7:0.18, z7:255, add7:0, self7:20, root7:24.5,
+  ix4:0.78, z4:315, add4:0, self4:85, root4:16.5, len4:6, mat4:'follow', tf4:8, tw4:6,
+  ix5:0.48, z5:295, add5:0, self5:55, root5:19.5, len5:6, mat5:'follow', tf5:6, tw5:6,
+  ix6:0.30, z6:275, add6:0, self6:35, root6:22, len6:6, mat6:'follow', tf6:6, tw6:6,
+  ix7:0.18, z7:255, add7:0, self7:20, root7:24.5, len7:6, mat7:'follow', tf7:6, tw7:6,
   pedestalDia:1800, pedestalWall:25,
   // 高级 1 作业条件与 DAF
   psiD:1.05, psiH:1.10, apiCv:1.33, extraWeight:0, windSpeed:20, heel:5, trim:2,
@@ -335,7 +335,7 @@ F_CHECKS.forEach(function(c){LABELS[c[0]]=c[1];});
 var SEC_NAMES=['主臂','伸一臂','伸二臂','伸三臂','伸四臂','伸五臂','伸六臂','伸七臂'];
 var SEC_SUFFIX=['Main','1','2','3','4','5','6','7'];
 function secKeys(i){var x=SEC_SUFFIX[i];
-  return {ix:'ix'+x,z:'z'+x,add:i===0?null:'add'+x,self:'self'+x,root:'root'+x};}
+  return {ix:'ix'+x,z:'z'+x,add:i===0?null:'add'+x,self:'self'+x,root:'root'+x,len:'len'+x,mat:'mat'+x,tf:'tf'+x,tw:'tw'+x};}
 function isTeleType(t){return t==='telescopic'||t==='knuckleTelescopic';}
 // 实际参与计算的节数：伸缩机型按 boomSections；直臂1节；折臂沿用模板4节（前臂取伸二截面）
 function effectiveSections(p){
@@ -352,6 +352,9 @@ function sectionFields(n){
     out.push([k.ix,nm+' Ix (1e9 mm⁴)','number'],[k.z,nm+' Zmax (mm)','number']);
     if(k.add)out.push([k.add,nm+'翼缘加厚 (mm)','number']);
     out.push([k.self,nm+'自重弯矩@Rmax (kN·m)','number'],[k.root,nm+'根部半径 (m)','number']);
+    out.push([k.len,nm+'长度 (m)','number'],
+      [k.mat,nm+'材料','select:follow=跟随全局材料,Q235=Q235,Q355=Q355,AH32=AH32,AH36=AH36,AH40=AH40,Q460=Q460,Q550=Q550,Q690=Q690,S355=S355,S690=S690'],
+      [k.tf,nm+'翼缘板厚 tf (mm)','number'],[k.tw,nm+'腹板板厚 tw (mm)','number']);
   }
   return out;
 }
@@ -464,7 +467,12 @@ function validateParams(pIn){
   chk(v('alphaMin')<v('alphaMax'),'alphaMin','仰角扫描下限须小于上限');
   chk(v('alphaMax')<=90&&v('alphaMin')>=-10,'alphaMax','仰角扫描范围应在 -10°~90° 内');
   chk(v('heel')<=45&&v('trim')<=45,'heel','横倾/纵倾不应超过 45°');
-  chk(v('fy')>=100&&v('fy')<=1200,'fy','材料屈服强度应在 100~1000 MPa（当前 '+v('fy')+'）');
+  chk(v('fy')>=100&&v('fy')<=1200,'fy','材料屈服强度应在 100~1200 MPa（当前 '+v('fy')+'）');
+  for(var vi=0;vi<8;vi++){var vk=secKeys(vi);
+    chk(v(vk.len)>=0.5&&v(vk.len)<=40,vk.len,SEC_NAMES[vi]+'长度应在 0.5~40 m（当前 '+v(vk.len)+'）');
+    chk(v(vk.tf)>=3&&v(vk.tf)<=80,vk.tf,SEC_NAMES[vi]+'翼缘板厚应在 3~80 mm（当前 '+v(vk.tf)+'）');
+    chk(v(vk.tw)>=3&&v(vk.tw)<=80,vk.tw,SEC_NAMES[vi]+'腹板板厚应在 3~80 mm（当前 '+v(vk.tw)+'）');
+    if(p[vk.mat]!=='follow'&&!C.MATERIALS[p[vk.mat]])errors.push({key:vk.mat,msg:SEC_NAMES[vi]+'材料「'+p[vk.mat]+'」不在可选范围内'});}
   chk(v('groove')>v('ropeDia'),'groove','绳槽节距须大于钢丝绳直径');
   chk(v('pedestalWall')*2<v('pedestalDia'),'pedestalWall','基柱壁厚×2 须小于筒体外径');
   chk(v('boomTfTop')+v('boomTfBot')<v('boomH'),'boomTfTop','主臂上下翼缘厚之和须小于箱高');
@@ -550,9 +558,16 @@ function compute(pIn){
   var secs=[];
   for(var si=0;si<secCount;si++){var sk=secKeys(si);
     var addRate=si===1?0.065:(si===2?0.075:0.07);
+    var matG=p[sk.mat]&&p[sk.mat]!=='follow'?p[sk.mat]:p.material;
+    var matDef=C.MATERIALS[matG]||{};
+    var secFy=matG===p.material?num(p.fy,355):(matDef.fy||num(p.fy,355));
+    var secRm=matG===p.material?(num(p.rm,0)||1e9):(matDef.rm||1e9);
+    var secAllow=Math.min(secFy/(num(p.allowDiv,1.5)*num(p.allowFactor,1.022)),0.67*Math.min(secFy,secRm/1.2));
     secs.push({name:SEC_NAMES[si],index:si,
       Ix:num(p[sk.ix])*1e9*(sk.add?1+addRate*num(p[sk.add]):1),
-      Z:num(p[sk.z]),self22:num(p[sk.self]),root:num(p[sk.root])});
+      Z:num(p[sk.z]),self22:num(p[sk.self]),root:num(p[sk.root]),
+      len:num(p[sk.len],7),material:matG,fy:secFy,allow:secAllow,
+      tf:num(p[sk.tf],10),tw:num(p[sk.tw],8)});
   }
   var type=p.craneType||'telescopic';
   var isTele=(type==='telescopic'||type==='knuckleTelescopic');
@@ -594,7 +609,7 @@ function compute(pIn){
       });
       if(!cases.some(function(c){return c.used;}))cases[cases.length-1].used=true;
       return {name:sec.name,index:sec.index,root_m:sec.root,cgRadius_m:cgR,
-        cgDist_m:cgR-sec.root,length_m:secLen,slider:isTele&&i>0,cases:cases};
+        cgDist_m:cgR-sec.root,length_m:sec.len||secLen,slider:isTele&&i>0,cases:cases};
     });
   }
   var secSelResult=C.selectBoomSections({members:selMembers,allow_MPa:allow,fy_MPa:num(p.fy),
@@ -613,7 +628,8 @@ function compute(pIn){
       var old=secs[sel.index];
       secs[sel.index]={name:old.name,index:old.index,Ix:sel.Ix_mm4,Z:sel.Z_mm,
         self22:type==='knuckle'?old.self22:sel.selfMomentAtRmax_kNm,
-        root:old.root,geom:sel};
+        root:old.root,len:old.len,material:old.material,fy:old.fy,allow:old.allow,
+        tf:sel.tf_mm,tw:sel.tw_mm,geom:sel};
     });
     activeSecs=type==='straight'?[secs[0]]:secs;
   }
@@ -630,7 +646,7 @@ function compute(pIn){
   var caseResults=chart.map(function(c){
     var scale=Math.pow(Math.min(c.radius_m,rMax)/rMax,1.15); // 自重弯矩随伸出程度缩放（模板近似）
     var sIn=activeSecs.map(function(s){
-      return {name:s.name,Ix_mm4:s.Ix,Z_mm:s.Z,root_m:s.root,selfMoment_kNm:s.self22*scale};
+      return {name:s.name,Ix_mm4:s.Ix,Z_mm:s.Z,root_m:s.root,selfMoment_kNm:s.self22*scale,allow_MPa:s.allow};
     });
     var all=C.boomCase({swl_t:c.swl_t,hook_t:hook,radius_m:c.radius_m,phi:phi,sections:sIn,allow_MPa:allow});
     all.forEach(function(r,i){r.index=activeSecs[i].index;});
@@ -838,7 +854,7 @@ function compute(pIn){
   var ctrlW=ctrl.sections.filter(function(r){return r.name===ctrl.ctrlSection})[0].W_mm3;
   var sigmaCaseII=(ctrlSecMoment+windBoomM)*1e6/ctrlW;
   var proofCase=C.boomCase({swl_t:C.testLoad({swl_t:ctrl.swl_t}).proof_t,hook_t:hook,radius_m:ctrl.radius_m,phi:1,
-    sections:activeSecs.map(function(s2){return{name:s2.name,Ix_mm4:s2.Ix,Z_mm:s2.Z,root_m:s2.root,
+    sections:activeSecs.map(function(s2){return{name:s2.name,Ix_mm4:s2.Ix,Z_mm:s2.Z,root_m:s2.root,allow_MPa:s2.allow,
       selfMoment_kNm:s2.self22*Math.pow(Math.min(ctrl.radius_m,rMax)/rMax,1.15)};}),
     allow_MPa:allow});
   var sigmaCaseIV=Math.max.apply(null,proofCase.map(function(r){return r.sigma_MPa}));
@@ -1344,9 +1360,9 @@ function compute(pIn){
     var scale=sec.Z/num(p.zMain,456);
     var b=Math.round(num(p.boomB)*scale),h=sec.Z*2;
     var k=secKeys(sec.index),add=k.add?num(p[k.add]):0;
-    var tfT=Math.round((num(p.boomTfTop)*scale+add)*10)/10;
-    var tfB=Math.round((num(p.boomTfBot)*scale+add)*10)/10;
-    var twS=Math.round(num(p.boomTw)*scale*10)/10;
+    var tfT=sec.tf||Math.round((num(p.boomTfTop)*scale+add)*10)/10;
+    var tfB=tfT;
+    var twS=sec.tw||Math.round(num(p.boomTw)*scale*10)/10;
     var A=2*b*((tfT+tfB)/2)+2*Math.max(h-tfT-tfB,0)*twS;
     return {b:b,h:h,tfTop:tfT,tfBot:tfB,tw:twS,add:add,A:A,W:sec.Ix/sec.Z};
   }
@@ -1482,7 +1498,9 @@ function compute(pIn){
         irow(sub+'.1.4','截面面积 A','A ≈ 2b·tf + 2(h−tf上−tf下)·tw',f(g.A/100,1),'cm²'),
         irow(sub+'.1.5','惯性矩 Ix','Ix（强度计算采用值）',f(sec.Ix/1e9,3),'×10⁹ mm⁴'),
         irow(sub+'.1.6','抗弯截面模量 W','W = Ix / Zmax，Zmax = '+sec.Z+' mm',
-          f(g.W/1e6,3),'×10⁶ mm³')
+          f(g.W/1e6,3),'×10⁶ mm³'),
+        irow(sub+'.1.7','本节长度 / 材料','长度 '+f(sec.len,2)+' m；材料 '+sec.material+' fy='+sec.fy+'MPa，许用 [σ]='+f(sec.allow,1)+'MPa（CCS/BV 取严）',
+          f(sec.len,2),'m')
       ]));
       ch3blocks.push(H(sub+'.2','弯矩计算'));
       ch3blocks.push(RB([
@@ -1866,7 +1884,7 @@ function compute(pIn){
       heightNote:g.selected?'截面选型尺寸':'按模板 Zmax 缩放估算，实际箱高按图纸',
       tfTop_mm:g.tfTop,tfBot_mm:g.tfBot,tw_mm:g.tw,td_mm:g.tw,
       A_mm2:Math.round(g.A),Ix_mm4:Math.round(s.Ix),W_mm3:Math.round(s.Ix/s.Z),
-      rootRadius_m:s.root,flangeAdd_mm:s.geom?0:(k.add?num(p[k.add]):0),
+      length_m:s.len,material:s.material,fy_MPa:s.fy,allow_MPa:+f(s.allow,1),rootRadius_m:s.root,flangeAdd_mm:s.geom?0:(k.add?num(p[k.add]):0),
       selfMomentAtRmax_kNm:Math.round(s.self22*10)/10,
       source:s.geom?'auto-selected':'manual-template'};}),
     sectionSelection:{mode:secSelInfo.mode,appliedToCalc:secSelInfo.applied,
