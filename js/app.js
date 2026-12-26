@@ -2782,6 +2782,48 @@ function renderBook(p,res){
     +res.appendix.pending.map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ol></div>';
   $('book').innerHTML=h;
 }
+// 变化高亮：与上次计算对比，变了的结果标黄；改过的输入框标蓝
+function snapshotResults(){
+  var snap={};
+  document.querySelectorAll('#metrics .metric').forEach(function(el){
+    var k=el.querySelector('.k'),v=el.querySelector('.v');
+    if(k&&v)snap['m:'+k.textContent]=v.textContent;});
+  document.querySelectorAll('#book td.rescell').forEach(function(el){
+    var tr=el.parentNode,cells=tr?tr.querySelectorAll('td'):[];
+    var key='b:'+(cells[0]?cells[0].textContent:'')+'|'+(cells[1]?cells[1].textContent:'');
+    snap[key]=el.textContent;});
+  ['slewCard','secCard'].forEach(function(id){var el=$(id);
+    if(el)snap['c:'+id]=el.textContent.replace(/\s+/g,' ');});
+  return snap;
+}
+function highlightChanges(prev){
+  var snap=snapshotResults();
+  window.__hgdsjSnap=snap;
+  // 输入框：与默认值不同标蓝
+  document.querySelectorAll('[data-key]').forEach(function(el){
+    var k=el.getAttribute('data-key');
+    var def=DEFAULTS[k];
+    var cur=el.type==='checkbox'?el.checked:el.value;
+    var diff=def!=null&&String(cur)!==String(def);
+    el.classList.toggle('modified',!!diff);
+  });
+  if(!prev)return;
+  var nChg=0;
+  document.querySelectorAll('#metrics .metric').forEach(function(el){
+    var k=el.querySelector('.k'),v=el.querySelector('.v');
+    if(k&&v&&prev['m:'+k.textContent]!=null&&prev['m:'+k.textContent]!==v.textContent){
+      el.classList.add('chg');nChg++;}});
+  document.querySelectorAll('#book td.rescell').forEach(function(el){
+    var tr=el.parentNode,cells=tr?tr.querySelectorAll('td'):[];
+    var key='b:'+(cells[0]?cells[0].textContent:'')+'|'+(cells[1]?cells[1].textContent:'');
+    if(prev[key]!=null&&prev[key]!==el.textContent){el.classList.add('chg');nChg++;}});
+  ['slewCard','secCard'].forEach(function(id){var el=$(id);
+    if(el&&prev['c:'+id]!=null&&prev['c:'+id]!==snap['c:'+id])el.classList.add('chgcard');
+    else if(el)el.classList.remove('chgcard');});
+  var lg=$('chgLegend');
+  if(lg)lg.textContent=nChg?('本次参数变化影响了 '+nChg+' 处计算结果，已用黄色标出；蓝色边框为已改动的参数。')
+    :'本次重算结果无变化；蓝色边框为已改动的参数。';
+}
 function run(){
   var raw=collectRaw();
   var errors=validateParams(raw);
@@ -2799,12 +2841,14 @@ function run(){
     return false;
   }
   lastRes=compute(lastP);
+  var prevSnap=window.__hgdsjSnap||null;
   renderSummary(lastP,lastRes);
   renderSlewCard(lastP,lastRes);
   renderSecCard(lastP,lastRes);
   renderGA(lastP,lastRes);
   renderFigures(lastP,lastRes);
   renderBook(lastP,lastRes);
+  highlightChanges(prevSnap);
   return true;
 }
 function dl(name,text,type){

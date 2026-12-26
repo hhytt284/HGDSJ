@@ -149,3 +149,10 @@ details.card[open]>summary::after{content:"收起 ▴"}
 .figcard figcaption{font-weight:700;color:var(--brand);font-size:14px;margin-bottom:8px}
 footer{text-align:center;padding:8px 0 0}
 @media print{.topnav{display:none}.layout{display:block}.col-left{display:none}.hero{margin:0}}
+
+/* 变化高亮 */
+.metric.chg{background:#fff3c4;border-color:#e3b505;box-shadow:0 0 0 2px rgba(227,181,5,.35)}
+.booktable td.rescell.chg{background:#ffe08a!important;box-shadow:inset 3px 0 0 #e3b505}
+.chgcard{outline:2px solid #e3b505;outline-offset:2px;border-radius:10px}
+label.f input.modified,label.f select.modified,label.f textarea.modified{border-color:#2563eb;background:#eff6ff;box-shadow:0 0 0 2px rgba(37,99,235,.18)}
+@media print{.metric.chg,.booktable td.rescell.chg{box-shadow:none}}
