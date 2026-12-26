@@ -457,5 +457,7 @@ ok(rSec690.ctrl.maxUtil<rLC.ctrl.maxUtil,'per-section Q690 lowers ctrl util');
 var rSec235=app.compute(Object.assign({},app.DEFAULTS,{mat2:'Q235'}));
 ok(rSec235.failN>0,'per-section Q235 fails');
 ok(rLC.model.boomSections[0].length_m===7&&rLC.model.boomSections[1].tfTop_mm===12,'section len/tf in model');
+var rLenRec=app.compute(Object.assign({},app.DEFAULTS,{lenMode:'recommended'}));
+ok(Math.abs(rLenRec.model.boomSections[0].length_m-6.95)<0.01,'recommended section length');
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

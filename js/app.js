@@ -21,7 +21,7 @@ var DEFAULTS = {
   cylCount:2, designPressure:25, bore:220, rod:160,
   raceDia:2000, slewGearType:'013', slewBearingMode:'auto', slewBearingModel:'013.60.2000', slewSync:true,
   material:'AH36', fy:355, rm:490, boomWeight:115, craneMass:19,
-  secSelMode:'manual', // 臂架截面选型：manual 手动填 Ix 模板值（默认，结论不变）/ auto 自动选 b/h/板厚
+  secSelMode:'manual', lenMode:'custom', // 臂长：custom 自定义每节长度 / recommended 按推荐公式 // 臂架截面选型：manual 手动填 Ix 模板值（默认，结论不变）/ auto 自动选 b/h/板厚
   secTargetUtil:0.85, secAspectMin:0.65, secAspectMax:0.90, secStep:10,
   secGap:30, secOverlapRatio:0.25, secMinPlate:6, secPlateSeries:'6,8,10,12,14,16,20,25,30',
   secHMin:300, secHMax:1600, secSelfFactor:1.35, secSliderWidthRatio:0.4, secChamferRatio:0.18,
@@ -229,6 +229,7 @@ var F_COMMON = [
   ['raceDia','回转支承滚道直径 (mm，未同步/无满足型号时)','number'],
   ['material','臂架材料牌号（选牌号自动带 fy/Rm）','select:Q235=Q235（235MPa）,Q355=Q355（355MPa）,AH32=AH32（315MPa）,AH36=AH36（355MPa）,AH40=AH40（390MPa）,Q460=Q460（460MPa）,Q550=Q550（550MPa）,Q690=Q690（690MPa）,S355=S355（355MPa）,S690=S690（690MPa）,custom=自定义'],['fy','屈服强度 fy (MPa)','number'],['rm','抗拉强度 Rm (MPa)','number'],
   ['secSelMode','臂架截面选型方式','select:manual=手动填各节 Ix（默认）,auto=按载荷自动选截面尺寸/板厚'],
+  ['lenMode','每节臂架长度方式','select:custom=自定义（各节长度栏填写）,recommended=推荐长度（按最大半径/节数/搭接比自动算）'],
   ['boomWeight','臂架总重 (kN)','number'],['craneMass','整机质量 (t)','number'],
   ['pedestalDia','基柱筒体外径 (mm)','number'],['pedestalWall','基柱筒体壁厚 (mm)','number']
 ];
@@ -507,6 +508,8 @@ function validateParams(pIn){
    ['frictionModel',['rolling','simple'],'回转摩擦模型']].forEach(function(en){
     if(en[1].indexOf(p[en[0]])<0)errors.push({key:en[0],msg:en[2]+'「'+p[en[0]]+'」不在可选范围内（'+en[1].join('/')+'），请重选'});
   });
+  if(p.lenMode!=null&&p.lenMode!=='custom'&&p.lenMode!=='recommended')
+    errors.push({key:'lenMode',msg:'臂架长度方式须为自定义或推荐长度'});
   if(p.secSelMode!=null&&p.secSelMode!=='manual'&&p.secSelMode!=='auto')
     errors.push({key:'secSelMode',msg:'臂架截面选型方式须为手动填 Ix 或按载荷自动选型'});
   chk(v('secAspectMin')<v('secAspectMax'),'secAspectMin','截面宽高比下限须小于上限（'+v('secAspectMin')+' ≥ '+v('secAspectMax')+'）');
@@ -579,6 +582,7 @@ function compute(pIn){
   var secLen=isTele?boomLenRmax/(secCount-(secCount-1)*num(p.secOverlapRatio,0.25))
     :(type==='straight'?boomLenRmax:0);
   var overlapSel=isTele?num(p.secOverlapRatio,0.25)*secLen:num(p.sliderOverlap);
+  if(p.lenMode==='recommended'){secs.forEach(function(s){s.len=+secLen.toFixed(2);});}
   var selMembers;
   if(isKnuckle&&type==='knuckle'){
     var maxSwl0=chart.slice().sort(function(a,b){return b.swl_t-a.swl_t})[0];
@@ -1878,7 +1882,7 @@ function compute(pIn){
     craneType:type, craneTypeName:TYPE_NAMES[type],
     loadChart:chart, phi:+f(phi,3), bvPhi:+f(bvPhi,3),
     material:{grade:p.material, fy_MPa:num(p.fy), rm_MPa:num(p.rm), standard:(C.MATERIALS[p.material]||{}).std||'', allow_MPa:+f(allow,1)},
-    boomSectionCount:secCount,
+    boomSectionCount:secCount, lengthMode:p.lenMode||'custom', recommendedSectionLength_m:+f(secLen,2),
     boomSections:secs.map(function(s){var k=secKeys(s.index);var g=secGeom(s);
       return {name:s.name,b_mm:g.b,h_mm:g.h,height_mm:g.h,
       heightNote:g.selected?'截面选型尺寸':'按模板 Zmax 缩放估算，实际箱高按图纸',
@@ -2263,7 +2267,7 @@ function renderSectionFields(){
     :(type==='straight'?'主臂参数（直臂机型，伸缩节数不适用）':'各节臂模板参数（折臂机型，伸缩节数不适用；前臂取伸二截面）');
   box.innerHTML='<h3>'+title+'</h3><div class="grid">'
     +sectionFields(n).map(fieldHtml).join('')+'</div>'
-    +'<p class="note">每节 Ix/Zmax 可按图纸自定义填写，强度按你给的 Ix 算（W=Ix/Zmax 自动联动，截面图与计算书同步显示）；翼缘加厚会在自定义 Ix 基础上按比例增益，不想计加厚就把加厚填 0。改总节数后各节参数行自动增减；新增节按截面逐节递减给模板默认值，减少节数时已填值保留、加回来恢复。'
+    +'<p class="note">每节长度两种方式（常用参数里选）：自定义逐节填，或推荐长度按 (最大半径+0.6)/(节数−(节数−1)×搭接比) 自动算各节等长。每节 Ix/Zmax 可按图纸自定义填写，强度按你给的 Ix 算（W=Ix/Zmax 自动联动，截面图与计算书同步显示）；翼缘加厚会在自定义 Ix 基础上按比例增益，不想计加厚就把加厚填 0。改总节数后各节参数行自动增减；新增节按截面逐节递减给模板默认值，减少节数时已填值保留、加回来恢复。'
     +'小半径工况只校核根部半径+2m 以内的节（未伸出节不参与），推广到任意节数。</p>';
 }
 function collectRaw(){
