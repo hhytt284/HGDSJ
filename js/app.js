@@ -2485,8 +2485,8 @@ function figSectionSvg(p,res,secIdx,useSel){
       g={b:x.b_mm,h:x.h_mm,tfTop:x.tf_mm,tfBot:x.tf_mm,tw:x.tw_mm,add:0,
         A:x.A_mm2,W:x.W_mm3,selected:true};}
   }
-  var W=460,H=300,cx=210,cy=140;
-  var sc=Math.min(240/g.h,300/g.b),w=g.b*sc,h=g.h*sc,ch=Math.min(w,h)*0.22;
+  var W=480,H=370,cx=205,cy=185;
+  var sc=Math.min(215/g.h,280/g.b),w=g.b*sc,h=g.h*sc,ch=Math.min(w,h)*0.22;
   var x=cx-w/2,y=cy-h/2;
   var pts=[[x+ch,y],[x+w-ch,y],[x+w,y+ch],[x+w,y+h-ch],[x+w-ch,y+h],[x+ch,y+h],[x,y+h-ch],[x,y+ch]]
     .map(function(q){return q[0].toFixed(0)+','+q[1].toFixed(0)}).join(' ');
@@ -2503,10 +2503,10 @@ function figSectionSvg(p,res,secIdx,useSel){
     +'<text x="'+(cx-34)+'" y="'+(y+h+36)+'" font-size="13" fill="#44564c">b = '+g.b+' mm</text>'
     +'<line x1="'+(x+w+20)+'" y1="'+y+'" x2="'+(x+w+20)+'" y2="'+(y+h)+'" stroke="#44564c"/>'
     +'<text x="'+(x+w+26)+'" y="'+(cy+4)+'" font-size="13" fill="#44564c">h = '+g.h+'</text>'
-    +'<text x="18" y="30" font-size="13" fill="#44564c">'+sec.name+'箱型截面（八边形）</text>'
-    +'<text x="18" y="52" font-size="12" fill="#44564c">翼缘 '+g.tfTop+'/'+g.tfBot+' · 腹板 '+g.tw
+    +'<text x="18" y="26" font-size="14" font-weight="700" fill="#14532d">'+sec.name+'箱型截面（八边形）</text>'
+    +'<text x="18" y="48" font-size="12" fill="#44564c">翼缘 '+g.tfTop+'/'+g.tfBot+' · 腹板 '+g.tw
     +(g.add?' · 翼缘向内加厚 '+g.add+'mm':'')+'</text>'
-    +'<text x="18" y="'+(H-14)+'" font-size="12" fill="#44564c">Ix = '+f(sec.Ix/1e9,3)
+    +'<text x="18" y="'+(H-16)+'" font-size="12" fill="#44564c">Ix = '+f(sec.Ix/1e9,3)
     +'×10⁹mm⁴ · W = '+f(g.W/1e6,3)+'×10⁶mm³</text></svg>';
 }
 function figBoomSideSvg(p,res,caseIdx){
