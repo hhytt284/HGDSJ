@@ -349,7 +349,7 @@ function effectiveSections(p){
 function sectionFields(n){
   var out=[];
   for(var i=0;i<n;i++){var k=secKeys(i),nm=SEC_NAMES[i];
-    out.push([k.ix,nm+' Ix (1e9 mm⁴)','number'],[k.z,nm+' Zmax (mm)','number']);
+    out.push([k.ix,nm+' Ix 自定义 (×10⁹ mm⁴，按图纸填)','number'],[k.z,nm+' Zmax 自定义 (mm，按图纸填)','number']);
     if(k.add)out.push([k.add,nm+'翼缘加厚 (mm)','number']);
     out.push([k.self,nm+'自重弯矩@Rmax (kN·m)','number'],[k.root,nm+'根部半径 (m)','number']);
     out.push([k.len,nm+'长度 (m)','number'],
@@ -2263,7 +2263,7 @@ function renderSectionFields(){
     :(type==='straight'?'主臂参数（直臂机型，伸缩节数不适用）':'各节臂模板参数（折臂机型，伸缩节数不适用；前臂取伸二截面）');
   box.innerHTML='<h3>'+title+'</h3><div class="grid">'
     +sectionFields(n).map(fieldHtml).join('')+'</div>'
-    +'<p class="note">改总节数后各节参数行自动增减；新增节按截面逐节递减给模板默认值，减少节数时已填值保留、加回来恢复。'
+    +'<p class="note">每节 Ix/Zmax 可按图纸自定义填写，强度按你给的 Ix 算（W=Ix/Zmax 自动联动，截面图与计算书同步显示）；翼缘加厚会在自定义 Ix 基础上按比例增益，不想计加厚就把加厚填 0。改总节数后各节参数行自动增减；新增节按截面逐节递减给模板默认值，减少节数时已填值保留、加回来恢复。'
     +'小半径工况只校核根部半径+2m 以内的节（未伸出节不参与），推广到任意节数。</p>';
 }
 function collectRaw(){
