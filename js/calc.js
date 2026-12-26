@@ -458,6 +458,18 @@ function deckInterface(o){
   ];
 }
 
+var MATERIALS={
+ Q235:{fy:235,rm:370,std:'GB/T 700',note:'普通碳素钢'},
+ Q355:{fy:355,rm:470,std:'GB/T 1591',note:'低合金高强钢，臂架常用'},
+ AH32:{fy:315,rm:440,std:'船级社高强钢',note:'船体高强钢'},
+ AH36:{fy:355,rm:490,std:'船级社高强钢',note:'船体高强钢，参考算例'},
+ AH40:{fy:390,rm:510,std:'船级社高强钢',note:'船体高强钢'},
+ Q460:{fy:460,rm:550,std:'GB/T 1591',note:'高强钢'},
+ Q550:{fy:550,rm:670,std:'GB/T 1591',note:'高强钢'},
+ Q690:{fy:690,rm:770,std:'GB/T 1591',note:'调质高强钢，焊接工艺要求高'},
+ S355:{fy:355,rm:470,std:'EN 10025',note:'欧标结构钢'},
+ S690:{fy:690,rm:770,std:'EN 10025-6',note:'欧标调质高强钢'},
+ custom:{fy:null,rm:null,std:'自定义',note:'手动填 fy/Rm'}};
 return {G:G,boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeWall,
   cylinder:cylinder,knuckle:knuckle,telescopicCyl:telescopicCyl,stowed:stowed,
   offlead:offlead,slewEquivalent:slewEquivalent,pin:pin,slider:slider,
@@ -469,5 +481,6 @@ return {G:G,boomCase:boomCase,rope:rope,luffing:luffing,slew:slew,pipeWall:pipeW
   shellBuckling:shellBuckling,shaftCheck:shaftCheck,bearingStatic:bearingStatic,
   stowedFull:stowedFull,stowSupport:stowSupport,chartRows:chartRows,
   octBoxSection:octBoxSection,plateCr:plateCr,selectBoomSections:selectBoomSections,
+  MATERIALS:MATERIALS,
   loadCases:loadCases,deckInterface:deckInterface};
 });

@@ -445,5 +445,11 @@ ok(rLC.model.deckInterface.rows.length===4&&rLC.model.loadCases.length===5,'mode
 // 分工况许用改变判定边界：风弯矩大时 LC2 许用高于 LC1（261>232）
 ok(rLC.loadCases[1].adoptedForCheck_MPa>rLC.loadCases[0].adoptedForCheck_MPa,'LC2 allow > LC1');
 
+// 材料牌号库：Q690 许用随 fy/Rm 联动，BV Re=min(fy,Rm/1.2) 控制
+ok(C.MATERIALS.Q690.fy===690&&C.MATERIALS.AH36.rm===490&&C.MATERIALS.Q355.fy===355,'materials table');
+var lc690=C.loadCases({fy_MPa:690,rm_MPa:770,beta:1.022,allowDiv:1.5});
+approx(lc690[0].adoptedForCheck_MPa,429.9,0.5,'Q690 LC1 allow BV-controlled');
+var rQ690=app.compute(Object.assign({},app.DEFAULTS,{material:'Q690',fy:690,rm:770}));
+ok(rQ690.ctrl.maxUtil<rLC.ctrl.maxUtil&&Math.abs(rQ690.allow-429.9)<0.5,'Q690 lowers boom utilisation vs AH36');
 console.log('regression: '+n+' assertions, '+fail+' failed');
 process.exit(fail?1:0);

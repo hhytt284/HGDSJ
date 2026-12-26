@@ -20,7 +20,7 @@ var DEFAULTS = {
   hook:0.35, falls:1, ropeDia:32, ropeBreak:882,
   cylCount:2, designPressure:25, bore:220, rod:160,
   raceDia:2000, slewGearType:'013', slewBearingMode:'auto', slewBearingModel:'013.60.2000', slewSync:true,
-  material:'AH36', fy:355, boomWeight:115, craneMass:19,
+  material:'AH36', fy:355, rm:490, boomWeight:115, craneMass:19,
   secSelMode:'manual', // 臂架截面选型：manual 手动填 Ix 模板值（默认，结论不变）/ auto 自动选 b/h/板厚
   secTargetUtil:0.85, secAspectMin:0.65, secAspectMax:0.90, secStep:10,
   secGap:30, secOverlapRatio:0.25, secMinPlate:6, secPlateSeries:'6,8,10,12,14,16,20,25,30',
@@ -227,7 +227,7 @@ var F_COMMON = [
   ['slewBearingModel','手动指定支承型号（按所选齿型过滤）','select:'+SLEW_CATALOG.map(function(b){return b.model+'='+b.model+' DL'+b.DL}).join(',')],
   ['slewSync','所选支承同步螺栓/齿轮参数（第6/11章引用）','checkbox'],
   ['raceDia','回转支承滚道直径 (mm，未同步/无满足型号时)','number'],
-  ['material','材料牌号','select:Q355=Q355,AH36=AH36,Q460=Q460,Q690=Q690'],['fy','材料屈服强度 (MPa)','number'],
+  ['material','臂架材料牌号（选牌号自动带 fy/Rm）','select:Q235=Q235（235MPa）,Q355=Q355（355MPa）,AH32=AH32（315MPa）,AH36=AH36（355MPa）,AH40=AH40（390MPa）,Q460=Q460（460MPa）,Q550=Q550（550MPa）,Q690=Q690（690MPa）,S355=S355（355MPa）,S690=S690（690MPa）,custom=自定义'],['fy','屈服强度 fy (MPa)','number'],['rm','抗拉强度 Rm (MPa)','number'],
   ['secSelMode','臂架截面选型方式','select:manual=手动填各节 Ix（默认）,auto=按载荷自动选截面尺寸/板厚'],
   ['boomWeight','臂架总重 (kN)','number'],['craneMass','整机质量 (t)','number'],
   ['pedestalDia','基柱筒体外径 (mm)','number'],['pedestalWall','基柱筒体壁厚 (mm)','number']
@@ -464,7 +464,7 @@ function validateParams(pIn){
   chk(v('alphaMin')<v('alphaMax'),'alphaMin','仰角扫描下限须小于上限');
   chk(v('alphaMax')<=90&&v('alphaMin')>=-10,'alphaMax','仰角扫描范围应在 -10°~90° 内');
   chk(v('heel')<=45&&v('trim')<=45,'heel','横倾/纵倾不应超过 45°');
-  chk(v('fy')>=100&&v('fy')<=1000,'fy','材料屈服强度应在 100~1000 MPa（当前 '+v('fy')+'）');
+  chk(v('fy')>=100&&v('fy')<=1200,'fy','材料屈服强度应在 100~1000 MPa（当前 '+v('fy')+'）');
   chk(v('groove')>v('ropeDia'),'groove','绳槽节距须大于钢丝绳直径');
   chk(v('pedestalWall')*2<v('pedestalDia'),'pedestalWall','基柱壁厚×2 须小于筒体外径');
   chk(v('boomTfTop')+v('boomTfBot')<v('boomH'),'boomTfTop','主臂上下翼缘厚之和须小于箱高');
@@ -495,7 +495,7 @@ function validateParams(pIn){
   // 枚举字段（导入 JSON 写错时拦截，不静默按默认口径算）
   [['craneType',['telescopic','knuckle','straight','knuckleTelescopic'],'机型'],
    ['seaArea',['harbour','offshore'],'海域'],
-   ['material',['Q355','AH36','Q460','Q690'],'材料牌号'],
+   ['material',Object.keys(C.MATERIALS),'材料牌号'],
    ['frictionModel',['rolling','simple'],'回转摩擦模型']].forEach(function(en){
     if(en[1].indexOf(p[en[0]])<0)errors.push({key:en[0],msg:en[2]+'「'+p[en[0]]+'」不在可选范围内（'+en[1].join('/')+'），请重选'});
   });
@@ -538,10 +538,10 @@ function compute(pIn){
   var chart=parseChart(p.loadChart);
   var bvPhi=num(p.psiD,1.05)*num(p.psiH,1.10);
   var phi=Math.max(bvPhi,num(p.apiCv,1.33));
-  var allow=num(p.fy,355)/(num(p.allowDiv,1.5)*num(p.allowFactor,1.022));
+  var allow=Math.min(num(p.fy,355)/(num(p.allowDiv,1.5)*num(p.allowFactor,1.022)),0.67*Math.min(num(p.fy,355),(num(p.rm,0)||1e9)/1.2)); // CCS 与 BV 取严，高强钢 BV Re=min(fy,Rm/1.2) 可能控制
   // 载荷组合分工况许用（BV η 与 CCS n 取严；LC1 与现行 allow 一致，搁置保留 LC1 口径不放宽）
   var loadCaseList=C.loadCases({fy_MPa:num(p.fy,355),beta:num(p.allowFactor,1.022),
-    allowDiv:num(p.allowDiv,1.5)});
+    allowDiv:num(p.allowDiv,1.5),rm_MPa:num(p.rm,0)||null});
   var allowByLc={};loadCaseList.forEach(function(x){allowByLc[x.id]=x.adoptedForCheck_MPa;});
   var hook=num(p.hook)+num(p.extraWeight);
   var rMax=Math.max.apply(null,chart.map(function(c){return c.radius_m}));
@@ -842,7 +842,7 @@ function compute(pIn){
       selfMoment_kNm:s2.self22*Math.pow(Math.min(ctrl.radius_m,rMax)/rMax,1.15)};}),
     allow_MPa:allow});
   var sigmaCaseIV=Math.max.apply(null,proofCase.map(function(r){return r.sigma_MPa}));
-  var GRADE_FY={Q355:355,AH36:355,Q460:460,Q690:690};
+  var GRADE_FY={};Object.keys(C.MATERIALS).forEach(function(g){GRADE_FY[g]=C.MATERIALS[g].fy;});
   // ---------- 基座/甲板接口载荷（船厂甲板加强校核用） ----------
   var proofCases=chart.map(function(c,i){
     var pt=proof[i];
@@ -1380,7 +1380,7 @@ function compute(pIn){
     ]),
     H('1.3','材料与许用应力'),
     RB([
-      irow('1.3.1','臂架材料','牌号（模板值，按材料证书确认）',p.material,'—'),
+      irow('1.3.1','臂架材料','牌号（模板值，按材料证书确认）',p.material+' fy='+num(p.fy)+' Rm='+num(p.rm)+'MPa','—'),
       P('1.3.2','材料','牌号与屈服强度对照'),
       irow('1.3.3','屈服强度 σs','σs',f(num(p.fy),0),'MPa'),
       P('1.3.4','材料','许用应力 [σ]',{key:true})
@@ -1859,7 +1859,7 @@ function compute(pIn){
     project:p.project, model:p.model, docNo:p.docNo, version:p.version,
     craneType:type, craneTypeName:TYPE_NAMES[type],
     loadChart:chart, phi:+f(phi,3), bvPhi:+f(bvPhi,3),
-    material:{grade:p.material, fy_MPa:num(p.fy), allow_MPa:+f(allow,1)},
+    material:{grade:p.material, fy_MPa:num(p.fy), rm_MPa:num(p.rm), standard:(C.MATERIALS[p.material]||{}).std||'', allow_MPa:+f(allow,1)},
     boomSectionCount:secCount,
     boomSections:secs.map(function(s){var k=secKeys(s.index);var g=secGeom(s);
       return {name:s.name,b_mm:g.b,h_mm:g.h,height_mm:g.h,
@@ -2805,6 +2805,8 @@ document.addEventListener('input',function(ev){
   var k=ev.target&&ev.target.getAttribute&&ev.target.getAttribute('data-key');
   if(k==='craneType'||k==='boomSections')renderSectionFields();
   if(k==='slewGearType'){cacheDomValues();renderSlewModelOptions();}
+  if(k==='material'){var m=C.MATERIALS[ev.target.value];
+    if(m&&m.fy){if($('p_fy'))$('p_fy').value=m.fy;if($('p_rm'))$('p_rm').value=m.rm;}}
   clearTimeout(timer); timer=setTimeout(run,300);
 });
 document.addEventListener('click',function(ev){
